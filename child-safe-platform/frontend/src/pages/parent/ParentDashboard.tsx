@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { ParentOverview, Conversation, Alert } from '../../types';
+import { useParentChild } from '../../context/ParentChildContext';
+import { ChildSwitcher } from '../../components/parent/ChildSwitcher';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { RiskBar } from '../../components/common/RiskBar';
@@ -13,10 +15,12 @@ import {
   MessageSquare,
   Users,
   ArrowRight,
+  User,
 } from 'lucide-react';
 
 export const ParentDashboard: React.FC = () => {
   const navigate = useNavigate();
+  const { selectedChildId, selectedChild } = useParentChild();
   const [overview, setOverview] = useState<ParentOverview | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [recentAlerts, setRecentAlerts] = useState<Alert[]>([]);
@@ -26,10 +30,12 @@ export const ParentDashboard: React.FC = () => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
+        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+        const alertsParam = selectedChildId ? `?child_id=${selectedChildId}&limit=5` : '?limit=5';
         const [overviewRes, convsRes, alertsRes] = await Promise.all([
-          api.get('/parent/overview'),
-          api.get('/parent/conversations'),
-          api.get('/parent/alerts?limit=5'),
+          api.get(`/parent/overview${childParam}`),
+          api.get(`/parent/conversations${childParam}`),
+          api.get(`/parent/alerts${alertsParam}`),
         ]);
         setOverview(overviewRes.data);
         setConversations(convsRes.data.conversations || []);
@@ -42,15 +48,15 @@ export const ParentDashboard: React.FC = () => {
     };
 
     fetchDashboardData();
-  }, []);
+  }, [selectedChildId]);
 
-  if (loading) {
+  if (loading && !overview) {
     return <LoadingSpinner size="lg" text="Loading security operations center..." />;
   }
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Header Banner (Requirement #51) */}
+      {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 glass-card border-cyan-500/20 shadow-[0_0_25px_rgba(0,168,255,0.1)]">
         <div>
           <div className="flex items-center gap-2 mb-1.5">
@@ -62,19 +68,25 @@ export const ParentDashboard: React.FC = () => {
             Child Safety Overview
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 mt-1">
-            Privacy-first conversational risk monitoring & behavioral pattern telemetry.
+            Privacy-first conversational risk monitoring & behavioral pattern telemetry for{' '}
+            <span className="text-cyan-300 font-semibold">{selectedChild?.name || 'Linked Child'}</span>.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="text-right">
-            <div className="text-[11px] font-mono text-slate-400">Current Safety Assessment</div>
+            <div className="text-[11px] font-mono text-slate-400">
+              Safety Assessment: {selectedChild?.name || 'Active Child'}
+            </div>
             <div className="mt-1">
               <StatusBadge severity={overview?.safety_status || 'SAFE'} size="lg" />
             </div>
           </div>
         </div>
       </div>
+
+      {/* Multi-Child Switcher Component */}
+      <ChildSwitcher />
 
       {/* Top 3 KPI Metrics Grid (Requirement #30) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

@@ -2,14 +2,17 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Conversation } from '../../types';
+import { useParentChild } from '../../context/ParentChildContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { RiskBar } from '../../components/common/RiskBar';
 import { LoadingSpinner, EmptyState } from '../../components/common/States';
-import { MessageSquare, ArrowRight, ShieldCheck } from 'lucide-react';
+import { MessageSquare, ArrowRight, ShieldCheck, Users } from 'lucide-react';
+import clsx from 'clsx';
 
 export const ParentConversations: React.FC = () => {
   const navigate = useNavigate();
+  const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -17,7 +20,8 @@ export const ParentConversations: React.FC = () => {
     const fetchConvs = async () => {
       try {
         setLoading(true);
-        const res = await api.get('/parent/conversations');
+        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+        const res = await api.get(`/parent/conversations${childParam}`);
         setConversations(res.data.conversations || []);
       } catch (err) {
         console.error('Failed to load child conversations', err);
@@ -26,11 +30,11 @@ export const ParentConversations: React.FC = () => {
       }
     };
     fetchConvs();
-  }, []);
+  }, [selectedChildId]);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between pb-4 border-b border-white/10">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <MessageSquare className="w-5 h-5 text-cyan-400" />
@@ -39,12 +43,33 @@ export const ParentConversations: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-slate-400">
-            Privacy-first overview of active channels with contextual safety indicators.
+            Monitoring active channels for <span className="text-cyan-300 font-semibold">{selectedChild?.name || 'Child'}</span>.
           </p>
         </div>
-        <span className="text-xs font-mono text-slate-500">
-          {conversations.length} Tracked Contacts
-        </span>
+
+        {/* Child Switcher Pills */}
+        {children.length > 1 && (
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-white/10">
+            {children.map((c) => {
+              const active = c._id === selectedChildId || c.child_id === selectedChildId;
+              return (
+                <button
+                  key={c._id}
+                  onClick={() => setSelectedChildId(c._id)}
+                  className={clsx(
+                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5',
+                    active
+                      ? 'bg-cyan-500 text-slate-950 font-semibold shadow-[0_0_10px_rgba(0,168,255,0.3)]'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                  )}
+                >
+                  <span className="w-2 h-2 rounded-full bg-current opacity-80" />
+                  <span>{c.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {loading ? (

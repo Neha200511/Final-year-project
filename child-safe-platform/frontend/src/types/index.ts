@@ -79,11 +79,27 @@ export interface TrendData {
 }
 
 export interface ParentOverview {
+  child_id?: string;
+  child_name?: string;
   safety_status: 'SAFE' | 'ATTENTION' | 'HIGH RISK';
   active_conversations: number;
   open_alerts: number;
   high_risk_contacts: number;
   overall_risk_score: number;
+}
+
+export interface ChildAccount {
+  _id: string;
+  child_id: string;
+  name: string;
+  email: string;
+  status: 'online' | 'offline';
+  avatar?: string | null;
+  safety_status: 'SAFE' | 'ATTENTION' | 'HIGH RISK';
+  overall_risk_score: number;
+  active_conversations: number;
+  open_alerts: number;
+  high_risk_contacts: number;
 }
 
 export interface ReportSummary {

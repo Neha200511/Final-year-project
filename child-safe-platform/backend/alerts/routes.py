@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Optional, List
 from backend.auth.security import get_current_user, require_role
 from backend.alerts.service import (
     get_alerts, get_alert_by_id, acknowledge_alert, resolve_alert,
@@ -6,33 +7,132 @@ from backend.alerts.service import (
 )
 from backend.conversations.service import get_user_conversations
 from backend.database.mongodb import get_database
-from backend.utils.helpers import format_timestamp, get_severity
+from backend.utils.helpers import format_timestamp, get_severity, format_user
 from backend.config.settings import settings
 from datetime import datetime
 
 router = APIRouter(prefix='/api', tags=['Parent Dashboard'])
 
-def _get_child_id(parent_id: str) -> str:
+def _get_parent_children_ids(parent_id: str) -> List[str]:
     db = get_database()
-    link = db.parent_child_links.find_one({'parent_id': parent_id})
-    if not link:
-        # Fallback to an existing child so new parents can monitor safely
+    links = list(db.parent_child_links.find({'parent_id': parent_id}))
+    if not links:
+        # Fallback to an existing child so demo parents can monitor safely
         child = db.users.find_one({'role': 'CHILD'})
         if child:
             db.parent_child_links.update_one(
-                {'parent_id': parent_id},
+                {'parent_id': parent_id, 'child_id': child['_id']},
                 {'$set': {'parent_id': parent_id, 'child_id': child['_id']}},
                 upsert=True
             )
-            return child['_id']
+            return [child['_id']]
+        return []
+    return [l['child_id'] for l in links]
+
+def _resolve_child_id(parent_id: str, requested_child_id: Optional[str] = None) -> Optional[str]:
+    children_ids = _get_parent_children_ids(parent_id)
+    if not children_ids:
         return None
-    return link['child_id']
+    if requested_child_id and requested_child_id in children_ids:
+        return requested_child_id
+    # Default to first linked child
+    return children_ids[0]
+
+@router.get('/parent/children')
+async def get_parent_children(current_user: dict = Depends(require_role('PARENT'))):
+    """Retrieve all children linked to this parent account with real-time safety badges."""
+    db = get_database()
+    child_ids = _get_parent_children_ids(current_user['_id'])
+    children = []
+    
+    for cid in child_ids:
+        child = db.users.find_one({'_id': cid})
+        if not child:
+            continue
+        
+        conversations = list(db.conversations.find({'participants': cid}))
+        open_alerts = db.alerts.count_documents({'child_id': cid, 'status': {'$in': ['NEW', 'VIEWED']}})
+        
+        total_risk = 0
+        high_risk_contacts = 0
+        for conv in conversations:
+            risk = get_conversation_risk_summary(conv['conversation_id'])
+            score = risk.get('risk_score', 0)
+            if score >= 60:
+                high_risk_contacts += 1
+            total_risk += score
+            
+        avg_risk = total_risk / max(len(conversations), 1)
+        if avg_risk <= 29:
+            safety_status = 'SAFE'
+        elif avg_risk <= 59:
+            safety_status = 'ATTENTION'
+        else:
+            safety_status = 'HIGH RISK'
+            
+        children.append({
+            '_id': child['_id'],
+            'child_id': child['_id'],
+            'name': child.get('name', 'Child'),
+            'email': child.get('email', ''),
+            'status': child.get('status', 'offline'),
+            'avatar': child.get('avatar'),
+            'safety_status': safety_status,
+            'overall_risk_score': round(avg_risk, 1),
+            'active_conversations': len(conversations),
+            'open_alerts': open_alerts,
+            'high_risk_contacts': high_risk_contacts
+        })
+        
+    return {'children': children}
+
+@router.post('/parent/link-child')
+async def link_child_to_parent(payload: dict, current_user: dict = Depends(require_role('PARENT'))):
+    """Link an additional child account to this parent by email or child ID."""
+    email = payload.get('email', '').strip().lower()
+    child_id = payload.get('child_id', '').strip()
+    db = get_database()
+    
+    query = {}
+    if email:
+        query = {'email': email, 'role': 'CHILD'}
+    elif child_id:
+        query = {'_id': child_id, 'role': 'CHILD'}
+    else:
+        raise HTTPException(status_code=400, detail='Please provide child email or child_id')
+        
+    child = db.users.find_one(query)
+    if not child:
+        raise HTTPException(status_code=404, detail='Child user account not found')
+        
+    db.parent_child_links.update_one(
+        {'parent_id': current_user['_id'], 'child_id': child['_id']},
+        {'$set': {'parent_id': current_user['_id'], 'child_id': child['_id']}},
+        upsert=True
+    )
+    from backend.database.mongodb import save_mock_db
+    save_mock_db()
+    
+    return {
+        'success': True,
+        'child': {
+            '_id': child['_id'],
+            'child_id': child['_id'],
+            'name': child.get('name', 'Child'),
+            'email': child.get('email', '')
+        }
+    }
 
 @router.get('/parent/overview')
-async def parent_overview(current_user: dict = Depends(require_role('PARENT'))):
-    child_id = _get_child_id(current_user['_id'])
-    if not child_id:
+async def parent_overview(
+    child_id: Optional[str] = Query(None),
+    current_user: dict = Depends(require_role('PARENT'))
+):
+    resolved_child_id = _resolve_child_id(current_user['_id'], child_id)
+    if not resolved_child_id:
         return {
+            'child_id': None,
+            'child_name': 'None',
             'safety_status': 'SAFE',
             'active_conversations': 0,
             'open_alerts': 0,
@@ -41,9 +141,11 @@ async def parent_overview(current_user: dict = Depends(require_role('PARENT'))):
         }
     
     db = get_database()
-    conversations = list(db.conversations.find({'participants': child_id}))
-    
-    open_alerts = db.alerts.count_documents({'child_id': child_id, 'status': {'$in': ['NEW', 'VIEWED']}})
+    child_user = db.users.find_one({'_id': resolved_child_id})
+    child_name = child_user.get('name', 'Child') if child_user else 'Child'
+
+    conversations = list(db.conversations.find({'participants': resolved_child_id}))
+    open_alerts = db.alerts.count_documents({'child_id': resolved_child_id, 'status': {'$in': ['NEW', 'VIEWED']}})
     
     # Calculate risk per conversation
     high_risk_count = 0
@@ -66,6 +168,8 @@ async def parent_overview(current_user: dict = Depends(require_role('PARENT'))):
         safety_status = 'HIGH RISK'
     
     return {
+        'child_id': resolved_child_id,
+        'child_name': child_name,
         'safety_status': safety_status,
         'active_conversations': conv_count,
         'open_alerts': open_alerts,
@@ -74,17 +178,20 @@ async def parent_overview(current_user: dict = Depends(require_role('PARENT'))):
     }
 
 @router.get('/parent/conversations')
-async def parent_conversations(current_user: dict = Depends(require_role('PARENT'))):
-    child_id = _get_child_id(current_user['_id'])
-    if not child_id:
-        return {'conversations': []}
+async def parent_conversations(
+    child_id: Optional[str] = Query(None),
+    current_user: dict = Depends(require_role('PARENT'))
+):
+    resolved_child_id = _resolve_child_id(current_user['_id'], child_id)
+    if not resolved_child_id:
+        return {'conversations': [], 'child_id': None}
     
     db = get_database()
-    conversations = list(db.conversations.find({'participants': child_id}))
+    conversations = list(db.conversations.find({'participants': resolved_child_id}))
     
     result = []
     for conv in conversations:
-        contact_id = [p for p in conv['participants'] if p != child_id]
+        contact_id = [p for p in conv['participants'] if p != resolved_child_id]
         contact_name = 'Unknown'
         if contact_id:
             contact = db.users.find_one({'_id': contact_id[0]})
@@ -99,6 +206,7 @@ async def parent_conversations(current_user: dict = Depends(require_role('PARENT
         
         result.append({
             'conversation_id': conv['conversation_id'],
+            'child_id': resolved_child_id,
             'contact_name': contact_name,
             'contact_id': contact_id,
             'risk_score': risk['risk_score'],
@@ -108,18 +216,20 @@ async def parent_conversations(current_user: dict = Depends(require_role('PARENT
             'message_count': msg_count
         })
     
-    return {'conversations': result}
+    return {'conversations': result, 'child_id': resolved_child_id}
 
 @router.get('/parent/alerts')
 async def parent_alerts(
-    status: str = 'all', severity: str = 'all',
+    child_id: Optional[str] = Query(None),
+    status: str = 'all', 
+    severity: str = 'all',
     current_user: dict = Depends(require_role('PARENT'))
 ):
-    child_id = _get_child_id(current_user['_id'])
-    if not child_id:
-        return {'alerts': []}
-    alerts = get_alerts(child_id, status, severity)
-    return {'alerts': alerts}
+    resolved_child_id = _resolve_child_id(current_user['_id'], child_id)
+    if not resolved_child_id:
+        return {'alerts': [], 'child_id': None}
+    alerts = get_alerts(resolved_child_id, status, severity)
+    return {'alerts': alerts, 'child_id': resolved_child_id}
 
 @router.get('/parent/alerts/{alert_id}')
 async def parent_alert_detail(alert_id: str, current_user: dict = Depends(require_role('PARENT'))):
@@ -165,10 +275,15 @@ async def get_parent_settings(current_user: dict = Depends(require_role('PARENT'
     }
 
 @router.get('/parent/reports')
-async def get_reports(current_user: dict = Depends(require_role('PARENT'))):
-    child_id = _get_child_id(current_user['_id'])
-    if not child_id:
+async def get_reports(
+    child_id: Optional[str] = Query(None),
+    current_user: dict = Depends(require_role('PARENT'))
+):
+    resolved_child_id = _resolve_child_id(current_user['_id'], child_id)
+    if not resolved_child_id:
         return {
+            'child_id': None,
+            'child_name': 'None',
             'total_messages': 0,
             'total_alerts': 0,
             'conversations': [],
@@ -177,17 +292,20 @@ async def get_reports(current_user: dict = Depends(require_role('PARENT'))):
         }
     
     db = get_database()
-    conversations = list(db.conversations.find({'participants': child_id}))
+    child_user = db.users.find_one({'_id': resolved_child_id})
+    child_name = child_user.get('name', 'Child') if child_user else 'Child'
+
+    conversations = list(db.conversations.find({'participants': resolved_child_id}))
     
     total_messages = 0
-    total_alerts = db.alerts.count_documents({'child_id': child_id})
+    total_alerts = db.alerts.count_documents({'child_id': resolved_child_id})
     conv_summaries = []
     
     for conv in conversations:
         msg_count = db.messages.count_documents({'conversation_id': conv['conversation_id']})
         total_messages += msg_count
         risk = get_conversation_risk_summary(conv['conversation_id'])
-        contact_id = [p for p in conv['participants'] if p != child_id]
+        contact_id = [p for p in conv['participants'] if p != resolved_child_id]
         contact_name = 'Unknown'
         if contact_id:
             contact = db.users.find_one({'_id': contact_id[0]})
@@ -201,14 +319,16 @@ async def get_reports(current_user: dict = Depends(require_role('PARENT'))):
             'severity': risk['severity']
         })
     
-    # Category distribution across all alerts
-    all_alerts = list(db.alerts.find({'child_id': child_id}))
+    # Category distribution across all alerts for this child
+    all_alerts = list(db.alerts.find({'child_id': resolved_child_id}))
     category_dist = {}
     for alert in all_alerts:
         for cat in alert.get('categories', []):
             category_dist[cat] = category_dist.get(cat, 0) + 1
     
     return {
+        'child_id': resolved_child_id,
+        'child_name': child_name,
         'total_messages': total_messages,
         'total_alerts': total_alerts,
         'conversations': conv_summaries,

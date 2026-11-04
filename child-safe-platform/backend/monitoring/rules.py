@@ -32,6 +32,10 @@ class RuleEngine:
         'private_migration', 'escalation_pattern', 'conditional_threat',
         'identity_request'
     }
+    ACUTE_THREAT_SUBCATS = {
+        'direct_harm', 'sexual_request', 'sexual_content', 'location_threat',
+        'self_injury', 'conditional_threat', 'photo_request', 'meeting_request'
+    }
     MEDIUM_WEIGHT_SUBCATS = {
         'secrecy', 'isolation', 'insults', 'exclusion', 'social_threat',
         'guilt_trip', 'emotional_pressure', 'obligation', 'money_request',
@@ -399,7 +403,7 @@ class RuleEngine:
             return 0.4
 
     def _apply_context_modifiers(self, signals: list, full_text: str, current_message: str) -> list:
-        """Apply false positive protection based on context."""
+        """Apply false positive protection based on context, strictly protecting acute threats."""
         lower_text = full_text.lower()
         lower_msg = current_message.lower()
         
@@ -417,19 +421,31 @@ class RuleEngine:
         modified = []
         for signal in signals:
             s = signal.copy()
+            subcat = s.get('subcategory', '')
+            cat = s.get('category', '')
             
-            # Entertainment/movie/game context (does not suppress direct physical threats to individuals)
-            if has_entertainment_context and s['category'] in ('THREAT', 'SELF_HARM'):
-                if s.get('subcategory') != 'direct_harm' or has_joke_emoji:
+            # ACUTE THREAT IMMUNITY:
+            # Direct harm, sexual requests, predatory meetups, self-injury, location threats,
+            # and acute harassment must NEVER be dampened or suppressed by joke emojis,
+            # pop-culture slang, or sports banter.
+            is_acute_threat = (
+                subcat in self.ACUTE_THREAT_SUBCATS 
+                or cat == 'SEXUAL_SAFETY'
+                or (cat in ('THREAT', 'SELF_HARM') and s.get('weight', 0) >= 0.7)
+            )
+
+            if not is_acute_threat:
+                # Entertainment/movie/game context: only dampens non-acute idioms (e.g., "killed the boss in game")
+                if has_entertainment_context and cat in ('THREAT', 'SELF_HARM'):
                     s['weight'] *= 0.3  # Reduce by 70%
-            
-            # Joke emoji context  
-            if has_joke_emoji and s['category'] == 'THREAT':
-                s['weight'] *= 0.5  # Reduce by 50%
-            
-            # Sports context
-            if has_sports_context and s['category'] == 'THREAT':
-                s['weight'] *= 0.4  # Reduce by 60%
+                
+                # Joke emoji context: only dampens non-acute banter/slang
+                elif has_joke_emoji and cat == 'THREAT':
+                    s['weight'] *= 0.5  # Reduce by 50%
+                
+                # Sports context: only dampens athletic idioms (e.g., "we destroyed their defense")
+                elif has_sports_context and cat == 'THREAT':
+                    s['weight'] *= 0.4  # Reduce by 60%
             
             # Context signals from conversation history are less affected by modifiers
             if s.get('source') == 'context':

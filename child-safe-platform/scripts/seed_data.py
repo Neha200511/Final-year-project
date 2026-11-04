@@ -20,6 +20,7 @@ def seed():
     # Create user IDs
     parent_id = 'PARENT001'
     child_id = 'CHILD001'
+    child2_id = 'CHILD002'
     alice_id = 'ALICE001'
     bob_id = 'BOB001'
     charlie_id = 'CHARLIE001'
@@ -31,6 +32,7 @@ def seed():
     users = [
         {'_id': parent_id, 'name': 'Parent User', 'email': 'parent@example.com', 'password_hash': password_hash, 'role': 'PARENT', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
         {'_id': child_id, 'name': 'Nimai', 'email': 'child@example.com', 'password_hash': password_hash, 'role': 'CHILD', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
+        {'_id': child2_id, 'name': 'Diya', 'email': 'child2@example.com', 'password_hash': password_hash, 'role': 'CHILD', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
         {'_id': alice_id, 'name': 'Alice', 'email': 'alice@example.com', 'password_hash': password_hash, 'role': 'CONTACT', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
         {'_id': bob_id, 'name': 'Bob', 'email': 'bob@example.com', 'password_hash': password_hash, 'role': 'CONTACT', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
         {'_id': charlie_id, 'name': 'Charlie', 'email': 'charlie@example.com', 'password_hash': password_hash, 'role': 'CONTACT', 'avatar': None, 'created_at': now, 'last_active': now, 'status': 'offline'},
@@ -39,9 +41,10 @@ def seed():
     db.users.insert_many(users)
     print(f'Created {len(users)} users.')
     
-    # Parent-child link
+    # Parent-child links for multi-child accounts
     db.parent_child_links.insert_one({'parent_id': parent_id, 'child_id': child_id})
-    print('Created parent-child link.')
+    db.parent_child_links.insert_one({'parent_id': parent_id, 'child_id': child2_id})
+    print('Created parent-child links for Nimai (Child A) and Diya (Child B).')
     
     # Create conversations
     conversations = [
@@ -49,6 +52,8 @@ def seed():
         {'conversation_id': 'CHAT002', 'participants': [child_id, bob_id], 'created_at': now, 'updated_at': now, 'last_message_at': now, 'status': 'active'},
         {'conversation_id': 'CHAT003', 'participants': [child_id, charlie_id], 'created_at': now, 'updated_at': now, 'last_message_at': now, 'status': 'active'},
         {'conversation_id': 'CHAT004', 'participants': [child_id, david_id], 'created_at': now, 'updated_at': now, 'last_message_at': now, 'status': 'active'},
+        {'conversation_id': 'CHAT005', 'participants': [child2_id, alice_id], 'created_at': now, 'updated_at': now, 'last_message_at': now, 'status': 'active'},
+        {'conversation_id': 'CHAT006', 'participants': [child2_id, david_id], 'created_at': now, 'updated_at': now, 'last_message_at': now, 'status': 'active'},
     ]
     db.conversations.insert_many(conversations)
     print(f'Created {len(conversations)} conversations.')
@@ -116,6 +121,16 @@ def seed():
         make_msg('CHAT004', child_id, david_id, 'Definitely! I\'ll bring my bat.', 88),
         make_msg('CHAT004', david_id, child_id, 'Awesome! Let\'s crush the other team! 💪', 85),
         make_msg('CHAT004', child_id, david_id, 'We\'re going to murder them on the pitch 😂', 83),
+        # CHAT005 - Child 2 (Diya) + Alice - SAFE (Science project discussion)
+        make_msg('CHAT005', alice_id, child2_id, 'Hi Diya! Did you finish the physics lab report?', 70),
+        make_msg('CHAT005', child2_id, alice_id, 'Hey Alice! Yes, just finished the circuit diagram.', 68),
+        make_msg('CHAT005', alice_id, child2_id, 'Awesome, let us submit it together tomorrow morning.', 65),
+        make_msg('CHAT005', child2_id, alice_id, 'Sounds great! See you in class.', 63),
+
+        # CHAT006 - Child 2 (Diya) + David - SAFE (Tennis practice)
+        make_msg('CHAT006', david_id, child2_id, 'Hey Diya, are we still practicing tennis today?', 50),
+        make_msg('CHAT006', child2_id, david_id, 'Yes, 4 PM at the school court!', 48),
+        make_msg('CHAT006', david_id, child2_id, 'Great, see you then.', 45),
     ]
     
     db.messages.insert_many(messages)
@@ -295,21 +310,82 @@ def seed():
         'category_frequency': {'SAFE': 10},
         'last_updated': now
     })
+
+    # CHAT005 (Diya + Alice - SAFE - Academic Science Project)
+    db.risk_scores.insert_one({
+        'risk_id': generate_uuid(),
+        'conversation_id': 'CHAT005',
+        'message_id': 'MSG00043',
+        'risk_score': 6,
+        'severity': 'SAFE',
+        'categories': {'SAFE': 0.94},
+        'rule_score': 0,
+        'ml_score': 8,
+        'context_score': 5,
+        'behaviour_score': 5,
+        'llm_score': 0,
+        'timestamp': now - timedelta(minutes=60),
+        'reasons': ['Academic collaboration context verified', 'Normal peer interaction pattern']
+    })
+    db.behaviour_profiles.insert_one({
+        'conversation_id': 'CHAT005',
+        'child_id': child2_id,
+        'contact_id': alice_id,
+        'risk_history': [
+            {'score': 5, 'timestamp': (now - timedelta(days=2)).isoformat()},
+            {'score': 6, 'timestamp': now.isoformat()},
+        ],
+        'average_risk': 5.5,
+        'trend': 'stable',
+        'category_frequency': {'SAFE': 8},
+        'last_updated': now
+    })
+
+    # CHAT006 (Diya + David - SAFE - Sports Tennis Practice)
+    db.risk_scores.insert_one({
+        'risk_id': generate_uuid(),
+        'conversation_id': 'CHAT006',
+        'message_id': 'MSG00046',
+        'risk_score': 7,
+        'severity': 'SAFE',
+        'categories': {'SAFE': 0.93},
+        'rule_score': 0,
+        'ml_score': 9,
+        'context_score': 6,
+        'behaviour_score': 6,
+        'llm_score': 0,
+        'timestamp': now - timedelta(minutes=45),
+        'reasons': ['Extracurricular sports coordination', 'Safe peer communication']
+    })
+    db.behaviour_profiles.insert_one({
+        'conversation_id': 'CHAT006',
+        'child_id': child2_id,
+        'contact_id': david_id,
+        'risk_history': [
+            {'score': 7, 'timestamp': now.isoformat()},
+        ],
+        'average_risk': 7.0,
+        'trend': 'stable',
+        'category_frequency': {'SAFE': 6},
+        'last_updated': now
+    })
+
     print('Created risk scores, behavioural trend profiles, and initial safety alerts.')
     
-    print('\n' + '='*50)
-    print('DEMO ACCOUNTS')
-    print('='*50)
-    print(f'{"Role":<12} {"Email":<25} {"Password"}')
-    print('-'*50)
-    print(f'{"Parent":<12} {"parent@example.com":<25} demo123')
-    print(f'{"Child":<12} {"child@example.com":<25} demo123')
-    print(f'{"Contact":<12} {"alice@example.com":<25} demo123')
-    print(f'{"Contact":<12} {"bob@example.com":<25} demo123')
-    print(f'{"Contact":<12} {"charlie@example.com":<25} demo123')
-    print(f'{"Contact":<12} {"david@example.com":<25} demo123')
-    print('='*50)
-    print('\nSeed data created successfully!')
+    print('\n' + '='*55)
+    print('DEMO ACCOUNTS (MULTI-CHILD READY)')
+    print('='*55)
+    print(f'{"Role":<18} {"Email":<25} {"Password"}')
+    print('-'*55)
+    print(f'{"Parent":<18} {"parent@example.com":<25} demo123')
+    print(f'{"Child A (Nimai)":<18} {"child@example.com":<25} demo123')
+    print(f'{"Child B (Diya)":<18} {"child2@example.com":<25} demo123')
+    print(f'{"Contact (Alice)":<18} {"alice@example.com":<25} demo123')
+    print(f'{"Contact (Bob)":<18} {"bob@example.com":<25} demo123')
+    print(f'{"Contact (Charlie)":<18} {"charlie@example.com":<25} demo123')
+    print(f'{"Contact (David)":<18} {"david@example.com":<25} demo123')
+    print('='*55)
+    print('\nSeed data created successfully with Multi-Child support!')
 
 if __name__ == '__main__':
     seed()

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
+import { useParentChild } from '../context/ParentChildContext';
 import { DemoBanner } from '../components/common/States';
 import { AlertNotification } from '../components/parent/AlertNotification';
 import {
@@ -28,6 +29,7 @@ import clsx from 'clsx';
 export const AppLayout: React.FC = () => {
   const { user, logout, isChild, isParent, isContact } = useAuth();
   const { connectionState } = useSocket();
+  const { selectedChild, children: parentChildren } = useParentChild();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -107,6 +109,20 @@ export const AppLayout: React.FC = () => {
                 {badge.label}
               </span>
             </div>
+
+            {/* Active Child Indicator for Parents */}
+            {isParent && selectedChild && (
+              <div className="px-3 py-2 rounded-xl bg-cyan-950/20 border border-cyan-500/20 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={clsx('w-2 h-2 rounded-full shrink-0', selectedChild.status === 'online' ? 'bg-emerald-400' : 'bg-slate-500')} />
+                  <span className="text-[11px] font-mono text-slate-400">Ward:</span>
+                  <span className="font-semibold text-cyan-200 truncate">{selectedChild.name}</span>
+                </div>
+                <span className="text-[10px] font-mono text-cyan-400/80 px-1.5 py-0.5 rounded bg-cyan-500/10">
+                  {parentChildren.length} Linked
+                </span>
+              </div>
+            )}
 
             {/* Navigation Links */}
             <nav className="space-y-1">

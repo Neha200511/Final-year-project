@@ -2,13 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Alert, SeverityLevel, AlertStatus } from '../../types';
+import { useParentChild } from '../../context/ParentChildContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LoadingSpinner, EmptyState } from '../../components/common/States';
-import { AlertTriangle, CheckCircle, Check, Eye, Filter } from 'lucide-react';
+import { AlertTriangle, CheckCircle, Check, Eye, Filter, User } from 'lucide-react';
+import clsx from 'clsx';
 
 export const ParentAlerts: React.FC = () => {
   const navigate = useNavigate();
+  const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'critical' | 'high' | 'moderate' | 'resolved'>('all');
@@ -16,7 +19,8 @@ export const ParentAlerts: React.FC = () => {
   const fetchAlerts = async () => {
     try {
       setLoading(true);
-      const res = await api.get('/parent/alerts');
+      const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+      const res = await api.get(`/parent/alerts${childParam}`);
       setAlerts(res.data.alerts || []);
     } catch (err) {
       console.error('Failed to load alerts', err);
@@ -27,7 +31,7 @@ export const ParentAlerts: React.FC = () => {
 
   useEffect(() => {
     fetchAlerts();
-  }, []);
+  }, [selectedChildId]);
 
   const handleAcknowledge = async (alertId: string) => {
     try {
@@ -68,11 +72,40 @@ export const ParentAlerts: React.FC = () => {
             </h1>
           </div>
           <p className="text-xs text-slate-400">
-            Explainable notifications triggered when conversations reach meaningful risk thresholds.
+            Explainable safety notifications for <span className="text-cyan-300 font-semibold">{selectedChild?.name || 'Linked Child'}</span>.
           </p>
         </div>
 
-        {/* Filters */}
+        {/* Child Switcher Pills */}
+        {children.length > 1 && (
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-white/10">
+            {children.map((c) => {
+              const active = c._id === selectedChildId || c.child_id === selectedChildId;
+              return (
+                <button
+                  key={c._id}
+                  onClick={() => setSelectedChildId(c._id)}
+                  className={clsx(
+                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5',
+                    active
+                      ? 'bg-orange-500 text-slate-950 font-semibold shadow-[0_0_10px_rgba(255,140,0,0.3)]'
+                      : 'text-slate-400 hover:text-white hover:bg-white/5'
+                  )}
+                >
+                  <span className="w-2 h-2 rounded-full bg-current opacity-80" />
+                  <span>{c.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Severity Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-mono text-slate-400">
+          Showing {filteredAlerts.length} Alerts
+        </span>
         <div className="flex flex-wrap items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/10 text-xs font-mono">
           {(['all', 'critical', 'high', 'moderate', 'resolved'] as const).map((tab) => (
             <button

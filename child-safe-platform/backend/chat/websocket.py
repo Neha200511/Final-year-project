@@ -284,17 +284,21 @@ async def _analyze_message(message_doc: dict, conversation_id: str, sender_id: s
 
 
 async def _notify_parent(alert_data: dict):
-    """Send alert notification to connected parent."""
+    """Send alert notification to connected parent(s)."""
     db = get_database()
     child_id = alert_data.get('child_id')
     if not child_id:
         return
 
-    link = db.parent_child_links.find_one({'child_id': child_id})
-    if not link:
-        return
+    # Add child name to alert data if available
+    if 'child_name' not in alert_data:
+        child_doc = db.users.find_one({'_id': child_id})
+        if child_doc:
+            alert_data['child_name'] = child_doc.get('name', 'Child')
 
-    parent_id = link['parent_id']
+    links = list(db.parent_child_links.find({'child_id': child_id}))
+    if not links:
+        return
 
     safe_alert = {}
     for k, v in alert_data.items():
@@ -302,12 +306,17 @@ async def _notify_parent(alert_data: dict):
             continue
         safe_alert[k] = v.isoformat() if isinstance(v, datetime) else v
 
-    # Dedicated parent alert socket
-    if parent_id in parent_connections:
-        try:
-            await parent_connections[parent_id].send_json({'type': 'alert', 'alert': safe_alert})
-        except Exception:
-            parent_connections.pop(parent_id, None)
+    for link in links:
+        parent_id = link.get('parent_id')
+        if not parent_id:
+            continue
 
-    # Broadcast to parent's active chat sockets as well
-    await manager.send_personal(parent_id, {'type': 'alert', 'alert': safe_alert})
+        # Dedicated parent alert socket
+        if parent_id in parent_connections:
+            try:
+                await parent_connections[parent_id].send_json({'type': 'alert', 'alert': safe_alert})
+            except Exception:
+                parent_connections.pop(parent_id, None)
+
+        # Broadcast to parent's active chat sockets as well
+        await manager.send_personal(parent_id, {'type': 'alert', 'alert': safe_alert})

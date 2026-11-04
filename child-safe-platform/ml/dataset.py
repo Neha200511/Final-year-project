@@ -703,33 +703,42 @@ def load_custom_samples(filepath: str = None) -> list:
     """
     import os, json, csv
     
-    if not filepath:
-        default_custom = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'custom_data.json')
-        if os.path.exists(default_custom):
-            filepath = default_custom
-        else:
-            return []
-            
-    if not os.path.exists(filepath):
-        return []
-        
     loaded = []
-    try:
-        if filepath.endswith('.json'):
-            with open(filepath, 'r', encoding='utf-8') as f:
-                records = json.load(f)
-                for r in records:
-                    if 'text' in r and 'label' in r:
-                        loaded.append((str(r['text']), str(r['label'])))
-        elif filepath.endswith('.csv'):
-            with open(filepath, 'r', encoding='utf-8') as f:
-                reader = csv.DictReader(f)
-                for row in reader:
-                    if 'text' in row and 'label' in row:
-                        loaded.append((str(row['text']), str(row['label'])))
-    except Exception as e:
-        print(f"Notice: Could not load custom dataset from {filepath}: {e}")
+    
+    # List of candidate paths to check
+    candidate_paths = []
+    if filepath:
+        candidate_paths.append(filepath)
+    else:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        candidate_paths.append(os.path.join(base_dir, 'data', 'pan2012_extracted.json'))
+        candidate_paths.append(os.path.join(base_dir, 'data', 'synthetic_dataset.json'))
+        candidate_paths.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'custom_data.json'))
         
+    for path in candidate_paths:
+        if not os.path.exists(path):
+            continue
+        try:
+            if path.endswith('.json'):
+                with open(path, 'r', encoding='utf-8') as f:
+                    records = json.load(f)
+                    for r in records:
+                        text = r.get('text')
+                        label = r.get('label') or r.get('category')
+                        if text and label:
+                            loaded.append((str(text), str(label)))
+                    print(f"Loaded {len(records)} samples from {os.path.basename(path)}")
+            elif path.endswith('.csv'):
+                with open(path, 'r', encoding='utf-8') as f:
+                    reader = csv.DictReader(f)
+                    for row in reader:
+                        text = row.get('text')
+                        label = row.get('label') or row.get('category')
+                        if text and label:
+                            loaded.append((str(text), str(label)))
+        except Exception as e:
+            print(f"Notice: Could not load custom dataset from {path}: {e}")
+            
     return loaded
 
 

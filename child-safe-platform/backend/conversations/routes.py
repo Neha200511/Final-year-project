@@ -39,19 +39,15 @@ async def get_conv(conversation_id: str, current_user: dict = Depends(get_curren
 
 @router.get('/messages/{conversation_id}')
 async def get_messages(conversation_id: str, limit: int = 50, offset: int = 0, current_user: dict = Depends(get_current_user)):
-    # For parent role, check if they are linked to the child in this conversation
+    # Privacy-by-Design enforcement: PARENT accounts cannot view raw chat transcripts
     if current_user['role'] == 'PARENT':
-        db = get_database()
-        link = db.parent_child_links.find_one({'parent_id': current_user['_id']})
-        if link:
-            conv = get_conversation(conversation_id)
-            if conv and link['child_id'] not in conv.get('participants', []):
-                raise HTTPException(status_code=403, detail='Access denied')
-        else:
-            raise HTTPException(status_code=403, detail='No linked child found')
-    else:
-        if not verify_participant(conversation_id, current_user['_id']):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Access denied')
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Access denied. In accordance with Privacy-by-Design safeguards, parents cannot access raw message transcripts.'
+        )
+
+    if not verify_participant(conversation_id, current_user['_id']):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Access denied')
     
     db = get_database()
     messages = list(
@@ -77,7 +73,14 @@ async def get_messages(conversation_id: str, limit: int = 50, offset: int = 0, c
 
 @router.delete('/conversations/{conversation_id}/messages')
 async def clear_conversation_messages(conversation_id: str, current_user: dict = Depends(get_current_user)):
-    """Clear all messages in a conversation, resetting it to a fresh start."""
+    """Clear chat messages for a fresh start while preserving risk logs and alerts immutably."""
+    # Restrict: external contacts cannot wipe child chat history
+    if current_user['role'] == 'CONTACT':
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Contacts are not permitted to clear conversation history.'
+        )
+
     if not verify_participant(conversation_id, current_user['_id']):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Access denied')
     
@@ -87,14 +90,11 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
     
     db = get_database()
     
-    # Delete all messages in this conversation
+    # Delete message documents for fresh chat UI
     deleted = db.messages.delete_many({'conversation_id': conversation_id})
     
-    # Clear risk scores for this conversation
-    db.risk_scores.delete_many({'conversation_id': conversation_id})
-    
-    # Clear alerts for this conversation
-    db.alerts.delete_many({'conversation_id': conversation_id})
+    # CRITICAL SAFEGUARD: Do NOT delete risk_scores or alerts.
+    # Safety telemetry, incident records, and parental notifications remain immutable.
     
     # Reset conversation timestamps
     from datetime import datetime
@@ -103,6 +103,13 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
         {'conversation_id': conversation_id},
         {'$set': {'last_message_at': now, 'updated_at': now}}
     )
+
+    from backend.auth.service import create_audit_log
+    create_audit_log(
+        current_user['_id'],
+        'CONVERSATION_CLEARED',
+        f'Messages cleared for conversation {conversation_id} (deleted {deleted.deleted_count} messages; safety telemetry preserved)'
+    )
     
     from backend.database.mongodb import save_mock_db
     save_mock_db()
@@ -110,5 +117,6 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
     return {
         'success': True,
         'deleted_messages': deleted.deleted_count,
-        'conversation_id': conversation_id
+        'conversation_id': conversation_id,
+        'audit_retained': True
     }

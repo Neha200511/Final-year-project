@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { ParentChildProvider } from './context/ParentChildContext';
 import { AppLayout } from './layouts/AppLayout';
 import { LoadingSpinner } from './components/common/States';
 
@@ -65,7 +66,8 @@ export const App: React.FC = () => {
   return (
     <AuthProvider>
       <SocketProvider>
-        <BrowserRouter>
+        <ParentChildProvider>
+          <BrowserRouter>
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<LandingPage />} />
@@ -232,6 +234,7 @@ export const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
+        </ParentChildProvider>
       </SocketProvider>
     </AuthProvider>
   );

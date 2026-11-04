@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../services/api';
 import { ReportSummary } from '../../types';
+import { useParentChild } from '../../context/ParentChildContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LoadingSpinner } from '../../components/common/States';
 import { FileText, Printer, Shield, CheckCircle, AlertTriangle } from 'lucide-react';
+import clsx from 'clsx';
 
 export const Reports: React.FC = () => {
+  const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -14,7 +17,8 @@ export const Reports: React.FC = () => {
     const fetchReport = async () => {
       try {
         setLoading(true);
-        const res = await api.get('/parent/reports');
+        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+        const res = await api.get(`/parent/reports${childParam}`);
         setReport(res.data);
       } catch (err) {
         console.error('Failed to load safety report', err);
@@ -23,36 +27,62 @@ export const Reports: React.FC = () => {
       }
     };
     fetchReport();
-  }, []);
+  }, [selectedChildId]);
 
   const handlePrint = () => {
     window.print();
   };
 
-  if (loading) {
+  if (loading && !report) {
     return <LoadingSpinner size="lg" text="Compiling formal safety audit report..." />;
   }
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto print:p-0 print:m-0">
       {/* Action Header */}
-      <div className="flex items-center justify-between pb-4 border-b border-white/10 print:hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10 print:hidden">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
             <FileText className="w-5 h-5 text-cyan-400" />
             <span>Child Digital Safety Audit Report</span>
           </h1>
           <p className="text-xs text-slate-400">
-            Formal telemetry summary suitable for parental review or counseling context.
+            Safety telemetry report for <span className="text-cyan-300 font-semibold">{selectedChild?.name || 'Child'}</span>.
           </p>
         </div>
-        <button
-          onClick={handlePrint}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs shadow-md transition-colors cursor-pointer"
-        >
-          <Printer className="w-4 h-4" />
-          <span>Print / Export PDF</span>
-        </button>
+
+        <div className="flex items-center gap-2.5">
+          {/* Child Switcher */}
+          {children.length > 1 && (
+            <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/80 border border-white/10">
+              {children.map((c) => {
+                const active = c._id === selectedChildId || c.child_id === selectedChildId;
+                return (
+                  <button
+                    key={c._id}
+                    onClick={() => setSelectedChildId(c._id)}
+                    className={clsx(
+                      'px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5',
+                      active
+                        ? 'bg-cyan-500 text-slate-950 font-semibold shadow-[0_0_10px_rgba(0,168,255,0.3)]'
+                        : 'text-slate-400 hover:text-white hover:bg-white/5'
+                    )}
+                  >
+                    <span>{c.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <button
+            onClick={handlePrint}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs shadow-md transition-colors cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print / Export PDF</span>
+          </button>
+        </div>
       </div>
 
       {/* Printable Report Document */}
