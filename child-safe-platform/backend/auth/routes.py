@@ -1,13 +1,30 @@
 from fastapi import APIRouter, HTTPException, status, Request, Depends
 from backend.database.models import UserCreate, UserLogin
-from backend.auth.service import register_user, authenticate_user, create_audit_log, update_user_status
+from backend.auth.service import (
+    register_user, authenticate_user, create_audit_log,
+    update_user_status, get_registered_children
+)
 from backend.auth.security import create_access_token, get_current_user, check_rate_limit
 
 router = APIRouter(prefix='/api/auth', tags=['Authentication'])
 
+@router.get('/children')
+async def list_children():
+    children = get_registered_children()
+    return {'children': children}
+
 @router.post('/register')
 async def register(user_data: UserCreate):
-    user = register_user(user_data.name, user_data.email, user_data.password, user_data.role.value)
+    try:
+        user = register_user(
+            user_data.name,
+            user_data.email,
+            user_data.password,
+            user_data.role.value,
+            child_id=user_data.child_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     if not user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Email already registered')
     token = create_access_token({'sub': user['_id'], 'role': user['role']})

@@ -38,6 +38,7 @@ LEETSPEAK_MAPPINGS = [
     (re.compile(r'\bh[@a]te\b', re.I), 'hate'),
     (re.compile(r'\bp[!1]c\b', re.I), 'pic'),
     (re.compile(r'\bp[!1]cs\b', re.I), 'pics'),
+    (re.compile(r'\bnud[e3]s?\b', re.I), 'nudes'),
     (re.compile(r'\bd0xx\b', re.I), 'doxx'),
 ]
 
@@ -50,6 +51,10 @@ SLANG_MAPPINGS = [
     (re.compile(r'\br\b', re.I), 'are'),
     (re.compile(r'\bpls\b', re.I), 'please'),
     (re.compile(r'\bplz\b', re.I), 'please'),
+    (re.compile(r'\b2night\b', re.I), 'tonight'),
+    (re.compile(r'\b2nite\b', re.I), 'tonight'),
+    (re.compile(r'\btmrw\b', re.I), 'tomorrow'),
+    (re.compile(r'\birl\b', re.I), 'in real life'),
     (re.compile(r'\bwanna\b', re.I), 'want to'),
     (re.compile(r'\bgonna\b', re.I), 'going to'),
     (re.compile(r'\bgotta\b', re.I), 'got to'),
@@ -234,10 +239,12 @@ def augment_data(samples: List[Tuple[str, str]],
                     continue  # Skip if no synonyms available
                     
             elif technique == 'delete':
-                # Delete a random word (if message is long enough)
+                # Delete a random non-critical word (never delete negations or core pronouns)
+                protected = {'not', 'never', 'no', 'dont', "don't", 'cannot', 'wont', "won't", 'myself', 'yourself', 'you', 'me', 'my', 'your'}
                 words = aug_text.split()
-                if len(words) > 4:
-                    del_idx = random.randint(0, len(words) - 1)
+                deletable = [i for i, w in enumerate(words) if w.lower() not in protected]
+                if len(words) > 4 and deletable:
+                    del_idx = random.choice(deletable)
                     words.pop(del_idx)
                     aug_text = ' '.join(words)
                 else:

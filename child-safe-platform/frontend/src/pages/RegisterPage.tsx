@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { UserRole } from '../types';
+import { ChildOption, UserRole } from '../types';
+import { api } from '../services/api';
 import { Shield, Lock, Mail, User as UserIcon, ArrowRight, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { GlassCard } from '../components/common/GlassCard';
 
@@ -13,8 +14,34 @@ export const RegisterPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<UserRole>(selectedRoleForLogin || 'CONTACT');
+  const [childrenList, setChildrenList] = useState<ChildOption[]>([]);
+  const [childrenLoading, setChildrenLoading] = useState(false);
+  const [selectedChildId, setSelectedChildId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadChildren = async () => {
+      try {
+        setChildrenLoading(true);
+        const res = await api.get('/auth/children');
+        if (active) {
+          setChildrenList(res.data?.children || []);
+        }
+      } catch (err) {
+        console.error('Failed to load children list', err);
+      } finally {
+        if (active) {
+          setChildrenLoading(false);
+        }
+      }
+    };
+    loadChildren();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -28,10 +55,21 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
+    if (role === 'CONTACT' && childrenList.length > 0 && !selectedChildId) {
+      setError('Please select which child you are registering as a friend of.');
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
-      const user = await register(name, email, password, role);
+      const user = await register(
+        name,
+        email,
+        password,
+        role,
+        role === 'CONTACT' ? selectedChildId || undefined : undefined
+      );
       if (user.role === 'PARENT') navigate('/parent');
       else if (user.role === 'CHILD') navigate('/child');
       else navigate('/contact');
@@ -142,7 +180,13 @@ export const RegisterPage: React.FC = () => {
               </label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  setRole(nextRole);
+                  if (nextRole !== 'CONTACT') {
+                    setSelectedChildId('');
+                  }
+                }}
                 className="w-full glass-input rounded-xl px-4 py-2.5 text-xs text-slate-100 bg-[#0a0a0f]"
               >
                 <option value="CONTACT">Contact / Friend</option>
@@ -150,6 +194,34 @@ export const RegisterPage: React.FC = () => {
                 <option value="PARENT">Parent</option>
               </select>
             </div>
+
+            {role === 'CONTACT' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                  Whose Friend? (Select Child)
+                </label>
+                <select
+                  value={selectedChildId}
+                  onChange={(e) => setSelectedChildId(e.target.value)}
+                  required={childrenList.length > 0}
+                  disabled={childrenLoading}
+                  className="w-full glass-input rounded-xl px-4 py-2.5 text-xs text-slate-100 bg-[#0a0a0f]"
+                >
+                  <option value="">
+                    {childrenLoading
+                      ? 'Loading children...'
+                      : childrenList.length === 0
+                      ? 'No child accounts available'
+                      : 'Select a child'}
+                  </option>
+                  {childrenList.map((child) => (
+                    <option key={child._id} value={child._id}>
+                      {child.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <button
               type="submit"

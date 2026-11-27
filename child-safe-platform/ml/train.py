@@ -53,8 +53,19 @@ def train():
     for label, count in sorted(stats['label_counts'].items(), key=lambda x: -x[1]):
         print(f"    {label}: {count}")
     
-    raw_texts = [text for text, _ in raw_data]
-    raw_labels = [label for _, label in raw_data]
+    # Deduplicate normalized texts before train/test split to prevent data leakage
+    seen_texts = set()
+    dedup_texts = []
+    dedup_labels = []
+    for text, label in raw_data:
+        norm = normalize_text(text)
+        if norm and norm not in seen_texts:
+            seen_texts.add(norm)
+            dedup_texts.append(text)
+            dedup_labels.append(label)
+
+    raw_texts = dedup_texts
+    raw_labels = dedup_labels
 
     # Step 2: Split train/test BEFORE augmentation to prevent data leakage
     print("\n[2/8] Splitting train/test (80/20, stratified, leakage-free)...")
@@ -79,9 +90,9 @@ def train():
     augmented_train_samples = []
     for label, count in label_counts.items():
         class_samples = [(t, l) for t, l in train_samples if l == label]
-        if count < max_count * 0.65:
+        if count < max_count * 0.70:
             factor = max(1, int((max_count * 0.75 - count) / count))
-            aug = augment_data(class_samples, augment_factor=min(factor, 3))
+            aug = augment_data(class_samples, augment_factor=min(factor, 4))
             augmented_train_samples.extend(aug)
         else:
             augmented_train_samples.extend(class_samples)
@@ -127,8 +138,8 @@ def train():
 
     classifier = LogisticRegression(
         class_weight='balanced',
-        max_iter=1000,
-        C=1.2,
+        max_iter=1500,
+        C=2.0,
         solver='lbfgs',
         random_state=42,
     )

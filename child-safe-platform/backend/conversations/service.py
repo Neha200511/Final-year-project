@@ -12,7 +12,11 @@ def create_conversation(participant1_id: str, participant2_id: str) -> dict:
         existing['_id'] = str(existing.get('_id', ''))
         return existing
     
-    conv_id = f'CHAT{str(db.conversations.count_documents({}) + 1).zfill(3)}'
+    idx = db.conversations.count_documents({}) + 1
+    conv_id = f'CHAT{str(idx).zfill(3)}'
+    while db.conversations.find_one({'conversation_id': conv_id}):
+        idx += 1
+        conv_id = f'CHAT{str(idx).zfill(3)}'
     now = datetime.utcnow()
     conv_doc = {
         'conversation_id': conv_id,
@@ -31,21 +35,16 @@ def create_conversation(participant1_id: str, participant2_id: str) -> dict:
 def get_user_conversations(user_id: str, user_role: str) -> list:
     db = get_database()
 
-    # Auto-link contacts and child if not already linked
+    # Ensure a contact with an explicitly linked child has their conversation created
     if user_role == 'CONTACT':
         existing = db.conversations.find_one({'participants': user_id})
         if not existing:
-            child = db.users.find_one({'role': 'CHILD'})
-            if child:
-                create_conversation(child['_id'], user_id)
-    elif user_role == 'CHILD':
-        contacts = list(db.users.find({'role': 'CONTACT'}))
-        for c in contacts:
-            has_conv = db.conversations.find_one({
-                'participants': {'$all': [user_id, c['_id']]}
-            })
-            if not has_conv:
-                create_conversation(user_id, c['_id'])
+            user_doc = db.users.find_one({'_id': user_id})
+            linked_child_id = user_doc.get('linked_child_id') if user_doc else None
+            if linked_child_id:
+                child = db.users.find_one({'_id': linked_child_id, 'role': 'CHILD'})
+                if child:
+                    create_conversation(child['_id'], user_id)
 
     conversations = list(db.conversations.find({'participants': user_id}).sort('last_message_at', -1))
     result = []

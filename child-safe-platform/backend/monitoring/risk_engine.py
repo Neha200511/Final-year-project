@@ -17,8 +17,7 @@ from backend.monitoring.behaviour import BehaviourAnalyzer
 from backend.monitoring.llm_analyzer import LLMAnalyzer
 
 try:
-    from backend.config.settings import Settings
-    settings = Settings()
+    from backend.config.settings import settings
 except ImportError:
     # Fallback settings if config not available yet
     class Settings:
@@ -27,6 +26,7 @@ except ImportError:
         ALERT_COOLDOWN_MINUTES = 30
         LLM_API_KEY = ''
         LLM_MODEL = 'gpt-4'
+        ENVIRONMENT = 'development'
     settings = Settings()
 
 try:
@@ -83,8 +83,10 @@ class RiskEngine:
         if not content or not content.strip():
             return self._empty_result()
 
-        # Step 1: Get conversation history from DB
-        conversation_history = self._get_conversation_history(conversation_id)
+        # Step 1: Get prior conversation history from DB (exclude current message to avoid double counting)
+        conversation_history = self._get_conversation_history(
+            conversation_id, exclude_message_id=message.get('message_id')
+        )
 
         # Step 2: Get participant info
         participants = self._get_participants(conversation_id)
@@ -102,6 +104,16 @@ class RiskEngine:
         # ===== LAYER 2: ML Classification =====
         ml_result = self.ml_classifier.predict(cleaned_content)
         ml_score = ml_result.get('score', 0)
+
+        # Negation safety guard: if RuleEngine found no threat and detected explicit
+        # non-violent negation (e.g. "I don't want to hurt myself"), cap uncorroborated ML noise.
+        negation_safe = (rule_score == 0 and self.rule_engine.is_safe_negation(content))
+        if negation_safe and ml_score > 15:
+            ml_score = 15
+            ml_result = dict(ml_result)
+            ml_result['score'] = 15
+            ml_result['category'] = 'SAFE'
+            ml_result['is_uncertain'] = True
 
         # ===== LAYER 3: Context Analysis =====
         context_result = self.context_analyzer.analyze(
@@ -229,6 +241,7 @@ class RiskEngine:
             severity=severity,
             layer_scores=layer_scores,
             behaviour_result=behaviour_result,
+            ml_result=ml_result,
             conversation_id=conversation_id,
             child_id=child_id,
             contact_id=contact_id,
@@ -281,19 +294,33 @@ class RiskEngine:
         contact_name: str,
         categories: dict,
         reasons: list,
+        ml_result: Optional[dict] = None,
     ) -> Tuple[bool, Optional[dict]]:
         # STRICT RULE: Never generate alerts when the overall severity is SAFE (score < 30)
         if severity == 'SAFE' or final_score < 30:
             return False, None
 
-        # Only alert for actionable risk: MODERATE (30-59), HIGH (60-84), or CRITICAL (85-100)
+        # Only alert for actionable risk:
+        # - HIGH/CRITICAL (>= 60): always alert
+        # - MODERATE (30-59): require multi-signal corroboration so a single uncertain ML score does not spam
         has_risk_category = any(
             score >= 0.25 for cat, score in categories.items() if cat != 'SAFE'
         )
+        ml_is_uncertain = (ml_result or {}).get('is_uncertain', False)
+        corroborated = (
+            layer_scores.get('rule', 0) >= 25
+            or layer_scores.get('context', 0) >= 30
+            or (layer_scores.get('ml', 0) >= 55 and not ml_is_uncertain)
+            or behaviour_result.get('trend') == 'increasing'
+        )
 
         should_alert = False
-        if final_score >= 35 or (final_score >= 30 and has_risk_category):
+        if final_score >= 60:
             should_alert = True
+        elif final_score >= 35 and has_risk_category and corroborated:
+            should_alert = True
+
+        if should_alert:
             logger.info(
                 "Alert triggered for conversation %s (score=%d, severity=%s)",
                 conversation_id, final_score, severity
@@ -304,18 +331,34 @@ class RiskEngine:
 
         # Check cooldown
         if self._is_cooldown_active(conversation_id):
-            # But DO alert if risk jumped significantly or new CRITICAL category
+            # Override cooldown if risk jumped significantly, severity escalated, or a new critical category appeared
             recent_alert = self._get_last_alert(conversation_id)
             if recent_alert:
                 previous_score = recent_alert.get('risk_score', 0)
                 score_jump = final_score - previous_score
 
-                # New critical category check
-                prev_cats = set(recent_alert.get('categories', {}).keys())
-                curr_critical_cats = {c for c, s in categories.items() if s > 0.7}
+                severity_rank = {'SAFE': 0, 'MODERATE': 1, 'HIGH': 2, 'CRITICAL': 3}
+                severity_escalated = (
+                    severity_rank.get(severity, 0)
+                    > severity_rank.get(recent_alert.get('severity', 'SAFE'), 0)
+                )
+
+                # New critical category check (handle both list and dict stored categories)
+                raw_prev_cats = recent_alert.get('categories', [])
+                prev_cats = (
+                    set(raw_prev_cats.keys())
+                    if isinstance(raw_prev_cats, dict)
+                    else set(raw_prev_cats)
+                )
+                curr_critical_cats = {c for c, s in categories.items() if c != 'SAFE' and s >= 0.7}
                 new_critical = curr_critical_cats - prev_cats
 
-                if score_jump >= 25:
+                if severity_escalated:
+                    logger.info(
+                        "Overriding cooldown: severity escalated (%s -> %s)",
+                        recent_alert.get('severity'), severity
+                    )
+                elif score_jump >= 20:
                     logger.info(
                         "Overriding cooldown: score jumped by %d points",
                         score_jump
@@ -363,20 +406,20 @@ class RiskEngine:
         return True, alert_data
 
     def _is_cooldown_active(self, conversation_id: str) -> bool:
-        """Check if an alert was recently sent for this conversation."""
+        """Check if an unresolved alert was recently sent for this conversation."""
         try:
             if self.db is None:
-                return False
-            # In development mode, bypass cooldown to allow interactive testing of multiple messages
-            if getattr(settings, 'ENVIRONMENT', 'development') == 'development':
                 return False
             cooldown_minutes = getattr(
                 settings, 'ALERT_COOLDOWN_MINUTES', 30
             )
+            if cooldown_minutes <= 0:
+                return False
             cutoff = datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes)
             recent = self.db.alerts.find_one({
                 'conversation_id': conversation_id,
                 'created_at': {'$gte': cutoff},
+                'status': {'$ne': 'RESOLVED'},
             })
             return recent is not None
         except Exception as e:
@@ -395,15 +438,18 @@ class RiskEngine:
         except Exception:
             return None
 
-    def _get_conversation_history(self, conversation_id: str) -> list:
-        """Fetch last 20 messages for the conversation from DB."""
+    def _get_conversation_history(self, conversation_id: str, exclude_message_id: Optional[str] = None) -> list:
+        """Fetch last 20 prior messages for the conversation from DB."""
         try:
             if self.db is None:
                 return []
+            query = {'conversation_id': conversation_id}
+            if exclude_message_id:
+                query['message_id'] = {'$ne': exclude_message_id}
             messages = list(
                 self.db.messages.find(
-                    {'conversation_id': conversation_id},
-                    {'_id': 0, 'sender_id': 1, 'receiver_id': 1,
+                    query,
+                    {'_id': 0, 'message_id': 1, 'sender_id': 1, 'receiver_id': 1,
                      'content': 1, 'timestamp': 1},
                 )
                 .sort('timestamp', -1)

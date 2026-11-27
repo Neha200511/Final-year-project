@@ -197,8 +197,8 @@ class BehaviourAnalyzer:
             signals.append('Risk trend is INCREASING - elevated concern')
             base += trend_bonus
 
-        # Category frequency analysis
-        repeated_cats = {cat: count for cat, count in cat_freq.items() if count >= 3}
+        # Category frequency analysis (exclude SAFE so benign history does not amplify risk)
+        repeated_cats = {cat: count for cat, count in cat_freq.items() if cat != 'SAFE' and count >= 3}
         if repeated_cats:
             signals.append(f'Repeated risk categories detected: {", ".join(repeated_cats.keys())}')
             # Multiplier for persistent categories

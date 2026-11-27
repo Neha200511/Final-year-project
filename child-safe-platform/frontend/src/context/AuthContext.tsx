@@ -7,7 +7,7 @@ interface AuthContextType {
   token: string | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  register: (name: string, email: string, password: string, role: UserRole) => Promise<User>;
+  register: (name: string, email: string, password: string, role: UserRole, childId?: string) => Promise<User>;
   logout: () => Promise<void>;
   isChild: boolean;
   isParent: boolean;
@@ -70,8 +70,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newUser;
   };
 
-  const register = async (name: string, email: string, password: string, role: UserRole): Promise<User> => {
-    const res = await api.post('/auth/register', { name, email, password, role });
+  const register = async (
+    name: string,
+    email: string,
+    password: string,
+    role: UserRole,
+    childId?: string
+  ): Promise<User> => {
+    const payload: Record<string, any> = { name, email, password, role };
+    if (role === 'CONTACT' && childId) {
+      payload.child_id = childId;
+    }
+    const res = await api.post('/auth/register', payload);
     const { token: newToken, user: newUser } = res.data;
     setToken(newToken);
     setUser(newUser);

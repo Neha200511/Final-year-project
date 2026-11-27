@@ -33,6 +33,7 @@ class UserCreate(BaseModel):
     email: str = Field(..., min_length=5)
     password: str = Field(..., min_length=6)
     role: UserRole
+    child_id: Optional[str] = None
 
 class UserLogin(BaseModel):
     email: str

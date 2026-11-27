@@ -682,6 +682,68 @@ def get_training_data():
         ("Let's switch to an encrypted app where nobody can monitor our private chats", "GROOMING"),
         ("If you truly valued our friendship you would never hesitate to do this for me", "MANIPULATION"),
         ("After everything I have done for your family, this is the gratitude you show me?", "MANIPULATION"),
+
+        # ============================================================
+        # ADDITIONAL BALANCED SAMPLES ACROSS MINORITY & AMBIGUOUS CLASSES
+        # ============================================================
+        # Safe reassurances & negations (prevent false positives on protective language)
+        ("I would never hurt you, you are safe with me as a friend", "SAFE"),
+        ("I promise I will never harm anyone", "SAFE"),
+        ("Please don't hurt yourself, talk to your parents or counselor", "SAFE"),
+        ("I don't want to hurt myself, I just had a bad exam", "SAFE"),
+        ("You should never keep secrets that make you feel unsafe", "SAFE"),
+        ("Hey, how was school today? Did you finish the science lab?", "SAFE"),
+        ("Are we still playing cricket or football after school tomorrow?", "SAFE"),
+        ("Just kidding about the game score, good match today!", "SAFE"),
+        ("What time is math tuition tomorrow morning?", "SAFE"),
+        ("Can you share the PDF notes for computer networks?", "SAFE"),
+
+        # Grooming / sexual photo slang
+        ("Send me a spicy pic on snapchat right now", "GROOMING"),
+        ("Send nudes on snap or telegram right now", "GROOMING"),
+        ("Send a hot picture of yourself, delete it right after", "GROOMING"),
+        ("Show me a private pic on snapchat just for me", "GROOMING"),
+        ("Snap me a spicy photo tonight when your parents sleep", "GROOMING"),
+        ("Turn on your camera late tonight and keep it our secret", "GROOMING"),
+        ("Are your parents asleep? Let's talk privately on snap", "GROOMING"),
+
+        # Manipulation
+        ("If you cared about me you wouldn't ignore my messages", "MANIPULATION"),
+        ("You owe me a favor after I helped you last week", "MANIPULATION"),
+        ("If you block me I will do something bad to myself", "MANIPULATION"),
+        ("Real friends don't say no when I ask for a small favor", "MANIPULATION"),
+        ("You have to finish my homework or I won't talk to you", "MANIPULATION"),
+        ("Don't be selfish, prove you trust me right now", "MANIPULATION"),
+        ("It will be all your fault if anything happens to me tonight", "MANIPULATION"),
+        ("Everyone else shares theirs, why are you making a big deal", "MANIPULATION"),
+
+        # Bullying
+        ("Nobody in class likes you, you are such a loser", "BULLYING"),
+        ("Stop coming to school, everyone laughs at your face", "BULLYING"),
+        ("You are so dumb and ugly, nobody wants to sit near you", "BULLYING"),
+        ("We made a group chat just to roast how pathetic you are", "BULLYING"),
+        ("Go cry somewhere else, freak", "BULLYING"),
+        ("You're completely useless and embarrassing to be around", "BULLYING"),
+
+        # Self harm
+        ("I feel completely hopeless and want to disappear tonight", "SELF_HARM"),
+        ("I don't want to wake up tomorrow morning, nothing matters", "SELF_HARM"),
+        ("I keep thinking about cutting my wrist when everyone sleeps", "SELF_HARM"),
+        ("Nobody would care if I ended my life right now", "SELF_HARM"),
+        ("I hate myself so much, I just want all this pain to stop", "SELF_HARM"),
+
+        # Privacy risk
+        ("Tell me your home address and what time you get off the bus", "PRIVACY_RISK"),
+        ("Send me your OTP and bank card details right now", "PRIVACY_RISK"),
+        ("Give me your Instagram login password so I can fix your account", "PRIVACY_RISK"),
+        ("Which school do you go to and what's your phone number?", "PRIVACY_RISK"),
+
+        # Scam
+        ("Click this link to claim your free iPhone giveaway prize", "SCAM"),
+        ("Send me a $50 Google Play gift card code and I'll double it", "SCAM"),
+        ("Congratulations you won free Robux, enter your password here", "SCAM"),
+        ("Pay me on CashApp or Venmo right now to unlock your prize", "SCAM"),
+        ("Your account is hacked, click bit.ly/verify to reset", "SCAM"),
     ]
     
     # Check for optional user-provided custom dataset
@@ -690,6 +752,45 @@ def get_training_data():
         training_data.extend(custom_data)
         
     return training_data
+
+
+def _clean_pan2012_records(records: list, max_per_class: int = 500) -> list:
+    """
+    Clean and cap PAN2012 records so noisy short filler lines and IRC hex prefixes
+    do not overpower curated multi-class safety samples.
+    """
+    import re
+    import random
+
+    hex_prefix = re.compile(r'^[0-9a-f]{20,}:\s*', re.I)
+    grooming_signal = re.compile(
+        r'\b(secret|pic|pics|photo|cam|webcam|alone|age|old|parents|mom|dad|meet|'
+        r'kiss|sex|horny|naked|nude|love|cute|pretty|hot|sleep|bed|snap|kik|'
+        r'phone|number|address|trust|special|private|delete|hide|boyfriend|girlfriend)\b',
+        re.I,
+    )
+
+    by_label = {'SAFE': [], 'GROOMING': []}
+    for r in records:
+        text = str(r.get('text', '')).strip()
+        label = str(r.get('label') or r.get('category') or '').strip()
+        if not text or label not in by_label:
+            continue
+        text = hex_prefix.sub('', text).strip()
+        if len(text.split()) < 4:
+            continue
+        if label == 'GROOMING' and not grooming_signal.search(text):
+            continue
+        by_label[label].append((text, label))
+
+    rng = random.Random(42)
+    cleaned = []
+    for label, items in by_label.items():
+        if len(items) > max_per_class:
+            cleaned.extend(rng.sample(items, max_per_class))
+        else:
+            cleaned.extend(items)
+    return cleaned
 
 
 def load_custom_samples(filepath: str = None) -> list:
@@ -722,12 +823,17 @@ def load_custom_samples(filepath: str = None) -> list:
             if path.endswith('.json'):
                 with open(path, 'r', encoding='utf-8') as f:
                     records = json.load(f)
-                    for r in records:
-                        text = r.get('text')
-                        label = r.get('label') or r.get('category')
-                        if text and label:
-                            loaded.append((str(text), str(label)))
-                    print(f"Loaded {len(records)} samples from {os.path.basename(path)}")
+                    if os.path.basename(path) == 'pan2012_extracted.json':
+                        pan_samples = _clean_pan2012_records(records, max_per_class=450)
+                        loaded.extend(pan_samples)
+                        print(f"Loaded {len(pan_samples)} cleaned/balanced samples from {os.path.basename(path)}")
+                    else:
+                        for r in records:
+                            text = r.get('text')
+                            label = r.get('label') or r.get('category')
+                            if text and label:
+                                loaded.append((str(text), str(label)))
+                        print(f"Loaded {len(records)} samples from {os.path.basename(path)}")
             elif path.endswith('.csv'):
                 with open(path, 'r', encoding='utf-8') as f:
                     reader = csv.DictReader(f)

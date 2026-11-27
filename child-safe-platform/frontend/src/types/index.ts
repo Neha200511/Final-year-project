@@ -2,6 +2,11 @@ export type UserRole = 'CHILD' | 'PARENT' | 'CONTACT';
 export type SeverityLevel = 'SAFE' | 'MODERATE' | 'HIGH' | 'CRITICAL';
 export type AlertStatus = 'NEW' | 'VIEWED' | 'ACKNOWLEDGED' | 'RESOLVED';
 
+export interface ChildOption {
+  _id: string;
+  name: string;
+}
+
 export interface User {
   _id: string;
   name: string;

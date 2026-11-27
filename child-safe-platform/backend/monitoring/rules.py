@@ -96,7 +96,8 @@ class RuleEngine:
                     re.compile(r"you\s+can\s+(only\s+)?trust\s+me", re.I),
                 ],
                 'photo_request': [
-                    re.compile(r"send\s+(me\s+)?(a\s+)?(pic|photo|picture|selfie|image|vid|video)", re.I),
+                    re.compile(r"send\s+(me\s+)?(a\s+)?(spicy|hot|private|intimate)?\s*(pic|pics|photo|photos|picture|pictures|selfie|image|vid|video)", re.I),
+                    re.compile(r"snap\s+(me\s+)?(a\s+)?(spicy|hot|private|intimate)?\s*(pic|pics|photo|picture|selfie)", re.I),
                     re.compile(r"(show|let)\s+me\s+(see\s+)?(you|what you look like|yourself)", re.I),
                     re.compile(r"turn\s+on\s+(your\s+)?(camera|cam|webcam|video)", re.I),
                     re.compile(r"(can i|let me)\s+see\s+(you|your\s+(face|body))", re.I),
@@ -108,7 +109,8 @@ class RuleEngine:
                     re.compile(r"(stupid|ugly|fat|dumb|worthless|pathetic|disgusting)\s+(idiot|moron|loser|piece of)", re.I),
                     re.compile(r"(thinks?|saying)\s+(you[\u2019']?re|you are)\s+(so\s+|such\s+a\s+|a\s+)?(loser|embarrassment|idiot|freak)", re.I),
                     re.compile(r"(nobody|no one)\s+(likes|loves|cares about|wants)\s+you", re.I),
-                    re.compile(r"(kill|kys|hang)\s+your\s*self", re.I),
+                    re.compile(r"(kill|hang)\s+your\s*self", re.I),
+                    re.compile(r"\bkys\b", re.I),
                 ],
                 'exclusion': [
                     re.compile(r"(nobody|no one)\s+(wants to|will)\s+(be your friend|talk to you|hang out with you)", re.I),
@@ -133,7 +135,7 @@ class RuleEngine:
             },
             'THREAT': {
                 'direct_harm': [
-                    re.compile(r"i\s+(will|am going to|am gonna|'m gonna|'m going to)\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump)\s+you", re.I),
+                    re.compile(r"(?:i|i[\u2019']?m|im)\s+(will|am\s+going\s+to|am\s+gonna|going\s+to|gonna|[\u2019']m\s+gonna|[\u2019']m\s+going\s+to)\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump)\s+you", re.I),
                     re.compile(r"i[\u2019']?ll\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump)\s+you", re.I),
                     re.compile(r"(break\s+your\s+(neck|legs|bones|face)|put\s+you\s+in\s+the\s+(hospital|ground|coma)|bury\s+you|slit\s+your\s+throat)", re.I),
                     re.compile(r"(doxx|swat|leak\s+all\s+your|ruin\s+your\s+life)", re.I),
@@ -165,9 +167,10 @@ class RuleEngine:
                     re.compile(r"(don[\u2019't]*|can[\u2019't]*)\s*(know\s+how\s+to\s+)?handle\s+these\s+feelings", re.I),
                 ],
                 'self_injury': [
-                    re.compile(r"(want|going|need|started?|think\s+about|thinking\s+of)\s+.*(cut|hurt|harm|punish)\s+(myself|my\s+(arm|wrist|body|leg))", re.I),
+                    re.compile(r"(?<!don't\s)(?<!do not\s)(?<!never\s)(?<!not\s)(want|going|need|started?|think\s+about|thinking\s+of)\s+.*(cut|hurt|harm|punish)\s+(myself|my\s+(arm|wrist|body|leg))", re.I),
                     re.compile(r"(cutting|hurting|harming)\s+myself", re.I),
                     re.compile(r"i\s+(hate|can[\u2019't]*\s+stand)\s+myself", re.I),
+                    re.compile(r"\bkms\b", re.I),
                 ],
             },
             'PRIVACY_RISK': {
@@ -242,7 +245,7 @@ class RuleEngine:
             },
             'SEXUAL_SAFETY': {
                 'sexual_request': [
-                    re.compile(r"send\s+(me\s+)?(a\s+)?(nud[es]|naked|sexy)\s*(pic|photo|picture|selfie|image|vid|video)?", re.I),
+                    re.compile(r"send\s+(me\s+)?(a\s+)?(nud(?:e|es)|naked|sexy|spicy|intimate)\s*(pic|pics|photo|photos|picture|pictures|selfie|image|vid|video)?", re.I),
                     re.compile(r"(take off|remove)\s+(your\s+)?(clothes|shirt|top|bra)", re.I),
                     re.compile(r"(show|let me see)\s+(your\s+)?(body|chest|private|breast)", re.I),
                 ],
@@ -305,21 +308,57 @@ class RuleEngine:
             } for s in modified_signals],
         }
 
+    SAFE_NEGATION_PATTERN = re.compile(
+        r"\b(would\s+never|will\s+never|never\s+going\s+to|not\s+going\s+to|do\s+not|don[\u2019']?t)\s+"
+        r"(want\s+to\s+)?(hurt|harm|kill|fight|bully|betray)\b|\bplease\s+(don[\u2019']?t|do\s+not)\s+(kill|hurt|harm)\s+yourself\b",
+        re.I,
+    )
+
+    def is_safe_negation(self, text: str) -> bool:
+        """Return True when the text matches an explicit non-violent negation/reassurance."""
+        if not text:
+            return False
+        if self.SAFE_NEGATION_PATTERN.search(text):
+            return True
+        try:
+            from ml.preprocessing import normalize_text
+            normalized = normalize_text(text)
+            return bool(normalized and self.SAFE_NEGATION_PATTERN.search(normalized))
+        except ImportError:
+            return False
+
     def _detect_signals(self, text: str) -> list:
-        """Detect all matching patterns in the text."""
+        """Detect all matching patterns in raw and normalized text (catching leetspeak/elongation)."""
+        candidates = [text]
+        try:
+            from ml.preprocessing import normalize_text
+            normalized = normalize_text(text)
+            if normalized and normalized != text.lower().strip():
+                candidates.append(normalized)
+        except ImportError:
+            pass
+
         signals = []
-        for category, subcategories in self.patterns.items():
-            for subcat, patterns in subcategories.items():
-                for pattern in patterns:
-                    if pattern.search(text):
-                        signals.append({
-                            'category': category,
-                            'subcategory': subcat,
-                            'pattern': f"{category}.{subcat}",
-                            'weight': self._get_base_weight(category, subcat),
-                            'source': 'current_message',
-                        })
-                        break  # One match per subcategory is enough
+        seen = set()
+        for candidate in candidates:
+            if self.SAFE_NEGATION_PATTERN.search(candidate):
+                continue
+            for category, subcategories in self.patterns.items():
+                for subcat, patterns in subcategories.items():
+                    key = (category, subcat)
+                    if key in seen:
+                        continue
+                    for pattern in patterns:
+                        if pattern.search(candidate):
+                            seen.add(key)
+                            signals.append({
+                                'category': category,
+                                'subcategory': subcat,
+                                'pattern': f"{category}.{subcat}",
+                                'weight': self._get_base_weight(category, subcat),
+                                'source': 'current_message',
+                            })
+                            break  # One match per subcategory is enough
         return signals
 
     def _detect_context_patterns(self, context: list) -> list:
@@ -435,8 +474,8 @@ class RuleEngine:
             )
 
             if not is_acute_threat:
-                # Entertainment/movie/game context: only dampens non-acute idioms (e.g., "killed the boss in game")
-                if has_entertainment_context and cat in ('THREAT', 'SELF_HARM'):
+                # Entertainment/movie/game context: only dampens non-acute threat idioms (e.g., "killed the boss in game")
+                if has_entertainment_context and cat == 'THREAT':
                     s['weight'] *= 0.3  # Reduce by 70%
                 
                 # Joke emoji context: only dampens non-acute banter/slang

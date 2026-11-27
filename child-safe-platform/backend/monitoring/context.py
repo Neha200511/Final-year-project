@@ -138,7 +138,7 @@ class ContextAnalyzer:
         all_texts = [m.get('content', '') for m in (history or [])[-10:]]
         all_texts.append(current_message.get('content', ''))
         combined = ' '.join(all_texts).lower()
-        words = set(combined.split())
+        words = set(re.findall(r'\b\w+\b', combined))
 
         scores = {
             'entertainment': len(words & self.ENTERTAINMENT_KEYWORDS),
