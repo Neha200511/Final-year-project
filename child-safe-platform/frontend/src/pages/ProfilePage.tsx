@@ -1,23 +1,52 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
 import { GlassCard } from '../components/common/GlassCard';
-import { User, Mail, Shield, Lock, Check } from 'lucide-react';
+import { User, Mail, Shield, Lock, Check, AlertCircle } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
   const { user } = useAuth();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword && newPassword === confirmPassword) {
+    setError(null);
+    setSuccess(false);
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setError('All password fields are required.');
+      return;
+    }
+    if (newPassword.length < 6) {
+      setError('New password must be at least 6 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await api.post('/auth/change-password', {
+        current_password: currentPassword,
+        new_password: newPassword,
+      });
       setSuccess(true);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setTimeout(() => setSuccess(false), 3000);
+      setTimeout(() => setSuccess(false), 4000);
+    } catch (err: any) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Failed to update password.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -87,9 +116,16 @@ export const ProfilePage: React.FC = () => {
           <h2 className="text-sm font-semibold text-white">Security & Password</h2>
         </div>
 
+        {error && (
+          <div className="p-3 mb-4 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2 font-mono">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {success && (
           <div className="p-3 mb-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center gap-2 font-mono">
-            <Check className="w-4 h-4" />
+            <Check className="w-4 h-4 shrink-0" />
             <span>Password updated successfully.</span>
           </div>
         )}
@@ -102,6 +138,7 @@ export const ProfilePage: React.FC = () => {
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="••••••••"
+              required
               className="w-full glass-input rounded-xl px-3 py-2 text-xs text-white"
             />
           </div>
@@ -112,7 +149,9 @@ export const ProfilePage: React.FC = () => {
               type="password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder="At least 6 characters"
+              required
+              minLength={6}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs text-white"
             />
           </div>
@@ -124,15 +163,18 @@ export const ProfilePage: React.FC = () => {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="••••••••"
+              required
+              minLength={6}
               className="w-full glass-input rounded-xl px-3 py-2 text-xs text-white"
             />
           </div>
 
           <button
             type="submit"
-            className="mt-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+            disabled={saving}
+            className="mt-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
           >
-            Update Password
+            {saving ? 'Updating Password...' : 'Update Password'}
           </button>
         </form>
       </GlassCard>

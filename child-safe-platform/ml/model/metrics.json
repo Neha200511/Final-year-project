@@ -1,16 +1,16 @@
 {
   "model_version": "2.0.0-featureunion",
   "pipeline_architecture": "FeatureUnion(Word_TFIDF(1,2) + Char_TFIDF(3,5)) -> LogisticRegression(balanced)",
-  "accuracy": 0.8235,
-  "precision_macro": 0.7553,
-  "recall_macro": 0.7298,
-  "f1_macro": 0.7371,
-  "false_positives": 16,
+  "accuracy": 0.8297,
+  "precision_macro": 0.7711,
+  "recall_macro": 0.7719,
+  "f1_macro": 0.7655,
+  "false_positives": 17,
   "false_negatives": 17,
-  "latency_ms_per_sample": 0.519,
-  "total_features": 30549,
-  "training_samples": 2077,
-  "test_samples": 306,
+  "latency_ms_per_sample": 0.97,
+  "total_features": 32339,
+  "training_samples": 2119,
+  "test_samples": 317,
   "classes": [
     "BULLYING",
     "GROOMING",
@@ -23,101 +23,101 @@
   ],
   "per_class": {
     "BULLYING": {
-      "precision": 0.7368,
-      "recall": 0.8235,
-      "f1": 0.7778,
-      "support": 17
+      "precision": 0.8333,
+      "recall": 0.8333,
+      "f1": 0.8333,
+      "support": 18
     },
     "GROOMING": {
-      "precision": 0.8558,
-      "recall": 0.8476,
-      "f1": 0.8517,
-      "support": 105
+      "precision": 0.8812,
+      "recall": 0.8318,
+      "f1": 0.8558,
+      "support": 107
     },
     "MANIPULATION": {
-      "precision": 0.5,
-      "recall": 0.4444,
-      "f1": 0.4706,
-      "support": 9
+      "precision": 0.5556,
+      "recall": 0.5,
+      "f1": 0.5263,
+      "support": 10
     },
     "PRIVACY_RISK": {
-      "precision": 0.75,
-      "recall": 0.9231,
-      "f1": 0.8276,
-      "support": 13
+      "precision": 0.7222,
+      "recall": 0.9286,
+      "f1": 0.8125,
+      "support": 14
     },
     "SAFE": {
-      "precision": 0.8661,
-      "recall": 0.873,
-      "f1": 0.8696,
-      "support": 126
+      "precision": 0.8672,
+      "recall": 0.8672,
+      "f1": 0.8672,
+      "support": 128
     },
     "SCAM": {
       "precision": 1.0,
-      "recall": 0.7143,
-      "f1": 0.8333,
+      "recall": 0.8571,
+      "f1": 0.9231,
       "support": 7
     },
     "SELF_HARM": {
       "precision": 0.6667,
-      "recall": 0.5455,
-      "f1": 0.6,
-      "support": 11
+      "recall": 0.5,
+      "f1": 0.5714,
+      "support": 12
     },
     "THREAT": {
-      "precision": 0.6667,
-      "recall": 0.6667,
-      "f1": 0.6667,
-      "support": 18
+      "precision": 0.6429,
+      "recall": 0.8571,
+      "f1": 0.7347,
+      "support": 21
     }
   },
   "confusion_matrix": [
     [
-      14,
-      2,
+      15,
+      1,
+      1,
       0,
-      0,
-      0,
-      0,
-      0,
-      1
-    ],
-    [
-      3,
-      89,
-      3,
-      2,
-      8,
+      1,
       0,
       0,
       0
     ],
     [
+      3,
+      89,
+      3,
       1,
-      1,
-      4,
-      0,
-      1,
+      9,
       0,
       0,
       2
     ],
     [
       0,
+      1,
+      5,
       0,
-      0,
-      12,
       1,
       0,
       0,
-      0
+      3
     ],
     [
-      1,
+      0,
+      0,
+      0,
+      13,
+      0,
+      0,
+      0,
+      1
+    ],
+    [
+      0,
       8,
       0,
-      1,
-      110,
+      3,
+      111,
       0,
       3,
       3
@@ -127,30 +127,30 @@
       1,
       0,
       0,
-      1,
-      5,
-      0,
-      0
-    ],
-    [
-      0,
-      1,
-      0,
-      0,
-      4,
       0,
       6,
+      0,
       0
     ],
     [
       0,
-      2,
-      1,
-      1,
-      2,
       0,
       0,
-      12
+      0,
+      5,
+      0,
+      6,
+      1
+    ],
+    [
+      0,
+      1,
+      0,
+      1,
+      1,
+      0,
+      0,
+      18
     ]
   ]
 }

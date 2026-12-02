@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { ParentOverview, Conversation, Alert } from '../../types';
 import { useParentChild } from '../../context/ParentChildContext';
+import { useSocket } from '../../context/SocketContext';
 import { ChildSwitcher } from '../../components/parent/ChildSwitcher';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
@@ -21,34 +22,49 @@ import {
 export const ParentDashboard: React.FC = () => {
   const navigate = useNavigate();
   const { selectedChildId, selectedChild } = useParentChild();
+  const { subscribe } = useSocket();
   const [overview, setOverview] = useState<ParentOverview | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [recentAlerts, setRecentAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        setLoading(true);
-        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
-        const alertsParam = selectedChildId ? `?child_id=${selectedChildId}&limit=5` : '?limit=5';
-        const [overviewRes, convsRes, alertsRes] = await Promise.all([
-          api.get(`/parent/overview${childParam}`),
-          api.get(`/parent/conversations${childParam}`),
-          api.get(`/parent/alerts${alertsParam}`),
-        ]);
-        setOverview(overviewRes.data);
-        setConversations(convsRes.data.conversations || []);
-        setRecentAlerts(alertsRes.data.alerts || []);
-      } catch (err) {
-        console.error('Failed to load parent dashboard', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
+  const fetchDashboardData = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+      const alertsParam = selectedChildId ? `?child_id=${selectedChildId}&limit=5` : '?limit=5';
+      const [overviewRes, convsRes, alertsRes] = await Promise.all([
+        api.get(`/parent/overview${childParam}`),
+        api.get(`/parent/conversations${childParam}`),
+        api.get(`/parent/alerts${alertsParam}`),
+      ]);
+      setOverview(overviewRes.data);
+      setConversations(convsRes.data.conversations || []);
+      setRecentAlerts(alertsRes.data.alerts || []);
+    } catch (err) {
+      console.error('Failed to load parent dashboard', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [selectedChildId]);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  // Auto-refresh dashboard KPIs, contact risk overview, and recent alerts on live WebSocket alert events
+  useEffect(() => {
+    return subscribe((event) => {
+      if (event.type === 'alert') {
+        const alertChildId = event.alert?.child_id;
+        if (!selectedChildId || !alertChildId || alertChildId === selectedChildId) {
+          fetchDashboardData(true);
+        }
+      } else if (event.type === 'connected') {
+        fetchDashboardData(true);
+      }
+    });
+  }, [subscribe, selectedChildId, fetchDashboardData]);
 
   if (loading && !overview) {
     return <LoadingSpinner size="lg" text="Loading security operations center..." />;

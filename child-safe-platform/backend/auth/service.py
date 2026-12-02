@@ -124,6 +124,24 @@ def update_user_status(user_id: str, status: str):
     db = get_database()
     db.users.update_one({'_id': user_id}, {'$set': {'status': status, 'last_active': datetime.utcnow()}})
 
+def change_user_password(user_id: str, current_password: str, new_password: str) -> tuple[bool, str]:
+    db = get_database()
+    user = db.users.find_one({'_id': user_id})
+    if not user:
+        return False, 'User not found'
+    if not verify_password(current_password, user.get('password_hash', '')):
+        return False, 'Current password is incorrect'
+    if verify_password(new_password, user.get('password_hash', '')):
+        return False, 'New password must be different from current password'
+
+    db.users.update_one(
+        {'_id': user_id},
+        {'$set': {'password_hash': hash_password(new_password)}}
+    )
+    from backend.database.mongodb import save_mock_db
+    save_mock_db()
+    return True, 'Password updated successfully'
+
 def create_audit_log(user_id: str, action: str, details: str = ''):
     db = get_database()
     db.audit_logs.insert_one({

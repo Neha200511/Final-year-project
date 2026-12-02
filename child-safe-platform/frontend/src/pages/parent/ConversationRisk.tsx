@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { RiskData, TrendData, Conversation } from '../../types';
+import { useSocket } from '../../context/SocketContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { RiskBar } from '../../components/common/RiskBar';
@@ -34,35 +35,47 @@ import {
 export const ConversationRisk: React.FC = () => {
   const { conversationId } = useParams<{ conversationId: string }>();
   const navigate = useNavigate();
+  const { subscribe } = useSocket();
   const [riskData, setRiskData] = useState<RiskData | null>(null);
   const [trendData, setTrendData] = useState<TrendData | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchData = async () => {
-      if (!conversationId) return;
-      try {
-        setLoading(true);
-        const [riskRes, trendRes, convsRes] = await Promise.all([
-          api.get(`/parent/risk/${conversationId}`),
-          api.get(`/parent/trends/${conversationId}`),
-          api.get(`/parent/conversations`),
-        ]);
-        setRiskData(riskRes.data);
-        setTrendData(trendRes.data);
-        const found = (convsRes.data.conversations || []).find(
-          (c: Conversation) => c.conversation_id === conversationId
-        );
-        setConversation(found || null);
-      } catch (err) {
-        console.error('Failed to load risk detail', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchData();
+  const fetchData = useCallback(async (silent = false) => {
+    if (!conversationId) return;
+    try {
+      if (!silent) setLoading(true);
+      const [riskRes, trendRes, convsRes] = await Promise.all([
+        api.get(`/parent/risk/${conversationId}`),
+        api.get(`/parent/trends/${conversationId}`),
+        api.get(`/parent/conversations`),
+      ]);
+      setRiskData(riskRes.data);
+      setTrendData(trendRes.data);
+      const found = (convsRes.data.conversations || []).find(
+        (c: Conversation) => c.conversation_id === conversationId
+      );
+      setConversation(found || null);
+    } catch (err) {
+      console.error('Failed to load risk detail', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [conversationId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    return subscribe((event) => {
+      if (event.type === 'alert' && event.alert?.conversation_id === conversationId) {
+        fetchData(true);
+      } else if (event.type === 'connected') {
+        fetchData(true);
+      }
+    });
+  }, [subscribe, conversationId, fetchData]);
 
   if (loading) {
     return <LoadingSpinner size="lg" text="Synthesizing multi-layer risk telemetry..." />;

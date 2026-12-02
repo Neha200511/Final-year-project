@@ -1,19 +1,77 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { api } from '../../services/api';
 import { GlassCard } from '../../components/common/GlassCard';
-import { Settings, Shield, Bell, Clock, Sliders, Check } from 'lucide-react';
+import { LoadingSpinner } from '../../components/common/States';
+import { Settings, Shield, Bell, Clock, Sliders, Check, AlertCircle } from 'lucide-react';
 
 export const ParentSettings: React.FC = () => {
   const [sensitivity, setSensitivity] = useState<'low' | 'balanced' | 'high'>('balanced');
   const [threshold, setThreshold] = useState<number>(60);
   const [realtimeAlerts, setRealtimeAlerts] = useState<boolean>(true);
   const [cooldown, setCooldown] = useState<number>(30);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    let active = true;
+    const loadSettings = async () => {
+      try {
+        setLoading(true);
+        const res = await api.get('/parent/settings');
+        if (!active) return;
+        const data = res.data || {};
+        if (data.sensitivity === 'low' || data.sensitivity === 'balanced' || data.sensitivity === 'high') {
+          setSensitivity(data.sensitivity);
+        }
+        if (typeof data.alert_threshold === 'number') {
+          setThreshold(data.alert_threshold);
+        }
+        if (typeof data.realtime_alerts === 'boolean') {
+          setRealtimeAlerts(data.realtime_alerts);
+        }
+        if (typeof data.alert_cooldown_minutes === 'number') {
+          setCooldown(data.alert_cooldown_minutes);
+        }
+      } catch (err) {
+        console.error('Failed to load parent settings', err);
+        if (active) setError('Could not load saved settings. Showing defaults.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadSettings();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+    setError(null);
+    setSaved(false);
+    try {
+      setSaving(true);
+      await api.put('/parent/settings', {
+        sensitivity,
+        alert_threshold: threshold,
+        realtime_alerts: realtimeAlerts,
+        alert_cooldown_minutes: cooldown,
+      });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3500);
+    } catch (err: any) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Failed to save monitoring settings.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  if (loading) {
+    return <LoadingSpinner size="lg" text="Loading parental monitoring settings..." />;
+  }
 
   return (
     <div className="space-y-6 max-w-3xl mx-auto">
@@ -129,18 +187,25 @@ export const ParentSettings: React.FC = () => {
         </GlassCard>
 
         {/* Submit */}
-        <div className="flex items-center justify-between pt-2">
-          {saved && (
+        <div className="flex items-center justify-between gap-3 pt-2">
+          {error && (
+            <span className="inline-flex items-center gap-1.5 text-xs text-red-400 font-mono">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </span>
+          )}
+          {saved && !error && (
             <span className="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-mono">
-              <Check className="w-4 h-4" />
-              <span>Monitoring policies updated successfully.</span>
+              <Check className="w-4 h-4 shrink-0" />
+              <span>Monitoring policies saved successfully.</span>
             </span>
           )}
           <button
             type="submit"
-            className="ml-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-xs shadow-md transition-all cursor-pointer"
+            disabled={saving}
+            className="ml-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-500 hover:to-cyan-400 text-white font-semibold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
           >
-            Apply Settings
+            {saving ? 'Saving Settings...' : 'Apply Settings'}
           </button>
         </div>
       </form>

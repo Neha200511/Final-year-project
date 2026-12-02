@@ -6,6 +6,7 @@ from backend.alerts.service import (
     get_conversation_risk_summary, get_risk_trends
 )
 from backend.conversations.service import get_user_conversations
+from backend.database.models import ParentSettingsUpdate
 from backend.database.mongodb import get_database
 from backend.utils.helpers import format_timestamp, get_severity, format_user
 from backend.config.settings import settings
@@ -268,10 +269,55 @@ async def conversation_trends(conversation_id: str, current_user: dict = Depends
 
 @router.get('/parent/settings')
 async def get_parent_settings(current_user: dict = Depends(require_role('PARENT'))):
+    db = get_database()
+    saved = db.parent_settings.find_one({'parent_id': current_user['_id']}) or {}
     return {
+        'sensitivity': saved.get('sensitivity', 'balanced'),
+        'alert_threshold': saved.get('alert_threshold', 60),
+        'realtime_alerts': saved.get('realtime_alerts', True),
+        'alert_cooldown_minutes': saved.get('alert_cooldown_minutes', settings.ALERT_COOLDOWN_MINUTES),
         'risk_weights': settings.RISK_WEIGHTS,
         'risk_thresholds': settings.RISK_THRESHOLDS,
-        'alert_cooldown_minutes': settings.ALERT_COOLDOWN_MINUTES
+        'updated_at': format_timestamp(saved['updated_at']) if saved.get('updated_at') else None,
+    }
+
+@router.put('/parent/settings')
+async def update_parent_settings(
+    payload: ParentSettingsUpdate,
+    current_user: dict = Depends(require_role('PARENT')),
+):
+    db = get_database()
+    now = datetime.utcnow()
+    doc = {
+        'parent_id': current_user['_id'],
+        'sensitivity': payload.sensitivity,
+        'alert_threshold': payload.alert_threshold,
+        'realtime_alerts': payload.realtime_alerts,
+        'alert_cooldown_minutes': payload.alert_cooldown_minutes,
+        'updated_at': now,
+    }
+    db.parent_settings.update_one(
+        {'parent_id': current_user['_id']},
+        {'$set': doc},
+        upsert=True,
+    )
+    from backend.auth.service import create_audit_log
+    create_audit_log(
+        current_user['_id'],
+        'SETTINGS_UPDATED',
+        f"Updated monitoring settings (sensitivity={payload.sensitivity}, threshold={payload.alert_threshold}, cooldown={payload.alert_cooldown_minutes}m, realtime={payload.realtime_alerts})",
+    )
+    from backend.database.mongodb import save_mock_db
+    save_mock_db()
+    return {
+        'success': True,
+        'sensitivity': doc['sensitivity'],
+        'alert_threshold': doc['alert_threshold'],
+        'realtime_alerts': doc['realtime_alerts'],
+        'alert_cooldown_minutes': doc['alert_cooldown_minutes'],
+        'risk_weights': settings.RISK_WEIGHTS,
+        'risk_thresholds': settings.RISK_THRESHOLDS,
+        'updated_at': format_timestamp(now),
     }
 
 @router.get('/parent/reports')

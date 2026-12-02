@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Alert, SeverityLevel, AlertStatus } from '../../types';
 import { useParentChild } from '../../context/ParentChildContext';
+import { useSocket } from '../../context/SocketContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LoadingSpinner, EmptyState } from '../../components/common/States';
@@ -11,32 +12,47 @@ import clsx from 'clsx';
 
 export const ParentAlerts: React.FC = () => {
   const navigate = useNavigate();
-  const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
+  const { children, selectedChildId, setSelectedChildId, selectedChild, refreshChildren } = useParentChild();
+  const { subscribe } = useSocket();
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | 'critical' | 'high' | 'moderate' | 'resolved'>('all');
 
-  const fetchAlerts = async () => {
+  const fetchAlerts = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
       const res = await api.get(`/parent/alerts${childParam}`);
       setAlerts(res.data.alerts || []);
     } catch (err) {
       console.error('Failed to load alerts', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [selectedChildId]);
 
   useEffect(() => {
     fetchAlerts();
-  }, [selectedChildId]);
+  }, [fetchAlerts]);
+
+  // Auto-refresh alert list when a new alert arrives over WebSocket
+  useEffect(() => {
+    return subscribe((event) => {
+      if (event.type === 'alert') {
+        const alertChildId = event.alert?.child_id;
+        if (!selectedChildId || !alertChildId || alertChildId === selectedChildId) {
+          fetchAlerts(true);
+        }
+      } else if (event.type === 'connected') {
+        fetchAlerts(true);
+      }
+    });
+  }, [subscribe, selectedChildId, fetchAlerts]);
 
   const handleAcknowledge = async (alertId: string) => {
     try {
       await api.patch(`/parent/alerts/${alertId}/acknowledge`);
-      fetchAlerts();
+      await Promise.all([fetchAlerts(true), refreshChildren()]);
     } catch (err) {
       console.error('Failed to acknowledge alert', err);
     }
@@ -45,7 +61,7 @@ export const ParentAlerts: React.FC = () => {
   const handleResolve = async (alertId: string) => {
     try {
       await api.patch(`/parent/alerts/${alertId}/resolve`);
-      fetchAlerts();
+      await Promise.all([fetchAlerts(true), refreshChildren()]);
     } catch (err) {
       console.error('Failed to resolve alert', err);
     }

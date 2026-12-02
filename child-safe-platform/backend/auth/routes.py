@@ -1,8 +1,8 @@
 from fastapi import APIRouter, HTTPException, status, Request, Depends
-from backend.database.models import UserCreate, UserLogin
+from backend.database.models import UserCreate, UserLogin, ChangePasswordRequest
 from backend.auth.service import (
     register_user, authenticate_user, create_audit_log,
-    update_user_status, get_registered_children
+    update_user_status, get_registered_children, change_user_password
 )
 from backend.auth.security import create_access_token, get_current_user, check_rate_limit
 
@@ -53,3 +53,18 @@ async def logout(current_user: dict = Depends(get_current_user)):
 @router.get('/me')
 async def get_me(current_user: dict = Depends(get_current_user)):
     return {'user': current_user}
+
+@router.post('/change-password')
+async def change_password(
+    payload: ChangePasswordRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    ok, message = change_user_password(
+        current_user['_id'],
+        payload.current_password,
+        payload.new_password,
+    )
+    if not ok:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=message)
+    create_audit_log(current_user['_id'], 'PASSWORD_CHANGED', 'User updated account password')
+    return {'success': True, 'message': message}

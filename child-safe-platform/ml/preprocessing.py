@@ -7,6 +7,7 @@ for the training pipeline.
 
 import re
 import random
+import unicodedata
 from typing import List, Tuple
 
 
@@ -105,7 +106,7 @@ def normalize_text(text: str) -> str:
     if not text or not isinstance(text, str):
         return ""
     
-    text = text.lower().strip()
+    text = unicodedata.normalize('NFKC', text).lower().strip()
     
     # 1. Unicode quotes, dashes, and apostrophes
     text = text.replace('\u2019', "'").replace('\u2018', "'")
@@ -143,8 +144,9 @@ def normalize_text(text: str) -> str:
     for pattern, replacement in SLANG_MAPPINGS:
         text = pattern.sub(replacement, text)
     
-    # 8. Filter non-essential special chars but keep alphanumeric, basic punctuation, spaces
-    text = re.sub(r"[^a-z0-9\s'.!?,]", ' ', text)
+    # 8. Filter non-essential special chars while preserving Unicode letters/Indic matras, numbers, basic punctuation
+    text = re.sub(r"[^\w\u0900-\u0DFF\s'.!?,]", ' ', text, flags=re.UNICODE)
+    text = text.replace('_', ' ')
     
     # 9. Clean excessive spaces
     text = re.sub(r'\s+', ' ', text).strip()

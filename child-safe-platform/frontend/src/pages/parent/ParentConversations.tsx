@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { Conversation } from '../../types';
 import { useParentChild } from '../../context/ParentChildContext';
+import { useSocket } from '../../context/SocketContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { RiskBar } from '../../components/common/RiskBar';
@@ -13,24 +14,39 @@ import clsx from 'clsx';
 export const ParentConversations: React.FC = () => {
   const navigate = useNavigate();
   const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
+  const { subscribe } = useSocket();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchConvs = async () => {
-      try {
-        setLoading(true);
-        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
-        const res = await api.get(`/parent/conversations${childParam}`);
-        setConversations(res.data.conversations || []);
-      } catch (err) {
-        console.error('Failed to load child conversations', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchConvs();
+  const fetchConvs = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+      const res = await api.get(`/parent/conversations${childParam}`);
+      setConversations(res.data.conversations || []);
+    } catch (err) {
+      console.error('Failed to load child conversations', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [selectedChildId]);
+
+  useEffect(() => {
+    fetchConvs();
+  }, [fetchConvs]);
+
+  useEffect(() => {
+    return subscribe((event) => {
+      if (event.type === 'alert') {
+        const alertChildId = event.alert?.child_id;
+        if (!selectedChildId || !alertChildId || alertChildId === selectedChildId) {
+          fetchConvs(true);
+        }
+      } else if (event.type === 'connected') {
+        fetchConvs(true);
+      }
+    });
+  }, [subscribe, selectedChildId, fetchConvs]);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">

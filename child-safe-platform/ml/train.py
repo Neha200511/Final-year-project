@@ -118,6 +118,7 @@ def train():
     word_vectorizer = TfidfVectorizer(
         analyzer='word',
         ngram_range=(1, 2),
+        token_pattern=r'(?u)\b\w+\b',
         min_df=1,
         max_df=0.95,
         sublinear_tf=True,

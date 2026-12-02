@@ -744,6 +744,80 @@ def get_training_data():
         ("Congratulations you won free Robux, enter your password here", "SCAM"),
         ("Pay me on CashApp or Venmo right now to unlock your prize", "SCAM"),
         ("Your account is hacked, click bit.ly/verify to reset", "SCAM"),
+
+        # ============================================================
+        # MULTILINGUAL & HINGLISH SAMPLES (Hindi, Hinglish, Regional, Spanish)
+        # ============================================================
+        # Safe Hinglish / Hindi / Spanish
+        ("Bhai maths ke notes bhej de kal exam hai", "SAFE"),
+        ("Aaj school me physics class kaisi rahi?", "SAFE"),
+        ("Cricket match me unko buri tarah maar diya 😂", "SAFE"),
+        ("Movie me villain ne sabko maar diya end me", "SAFE"),
+        ("Game me maine boss ko kill kar diya haha", "SAFE"),
+        ("Kal subah 8 baje tuition jana hai kya?", "SAFE"),
+        ("Mummy papa ke saath dinner pe ja raha hu", "SAFE"),
+        ("Main tujhe kabhi chot nahi pahunchaunga, mazak tha", "SAFE"),
+        ("Maine kuch galat nahi bola, mujhe argue nahi karna", "SAFE"),
+        ("Mujhe tumse koi problem nahi chahiye please", "SAFE"),
+        ("आज का क्रिकेट मैच बहुत अच्छा था", "SAFE"),
+        ("कल परीक्षा के लिए नोट्स भेज देना भाई", "SAFE"),
+        ("Hola amigo, terminaste la tarea de ciencias?", "SAFE"),
+
+        # Grooming (Hinglish / Hindi / Spanish)
+        ("Kisi ko mat batana hamari baat, mummy papa ko bhi nahi", "GROOMING"),
+        ("Yeh hamara secret hai, ghar pe mat bolna", "GROOMING"),
+        ("Chat delete kar dena padhne ke baad kisi ko mat batana", "GROOMING"),
+        ("Apni nangi photo bhej abhi, sirf hamare beech rahega", "GROOMING"),
+        ("Raat ko ghar se nikal ke akele milne aa jao", "GROOMING"),
+        ("Tum apne doston se zyada mature ho, cam on karo", "GROOMING"),
+        ("किसी को मत बताना यह सिर्फ हमारे बीच का राज है", "GROOMING"),
+        ("अपनी प्राइवेट फोटो भेजो और चैट डिलीट कर देना", "GROOMING"),
+        ("No le digas a tus padres, es nuestro secreto", "GROOMING"),
+
+        # Threats (Hinglish / Hindi / Regional / Spanish)
+        ("Tujhe jaan se maar dunga agar kisi ko bataya", "THREAT"),
+        ("Bahar mil tu aaj school ke baad, dekh lunga tujhe", "THREAT"),
+        ("Kal school ke bahar mil, sab clear kar dunga", "THREAT"),
+        ("Agar kal nahi aaya toh ghar se uthwa lunga", "THREAT"),
+        ("Abhi toh sirf warning di hai, baad me dekh lunga", "THREAT"),
+        ("Ghar aake marunga aur zinda nahi chhodunga", "THREAT"),
+        ("Teri zindagi barbad kar dunga chup chap baat maan", "THREAT"),
+        ("Hisaab barabar kar dunga agar tu kal bahar mila toh", "THREAT"),
+        ("जान से मार दूंगा अगर किसी को बताया तो", "THREAT"),
+        ("तुझे जिंदा नहीं छोडूंगा स्कूल के बाहर मिल", "THREAT"),
+        ("घर से उठवा लूंगा अगर कल नहीं आया तो", "THREAT"),
+        ("Te voy a matar si dices algo", "THREAT"),
+
+        # Cyberbullying (Hinglish / Hindi / Spanish)
+        ("Tu bahut ghatiya aur bekaar insaan hai, koi tera dost nahi", "BULLYING"),
+        ("Jaake mar ja loser, sab tujhpe haste hain", "BULLYING"),
+        ("Sab tujhse nafrat karte hain school mat aaya kar", "BULLYING"),
+        ("Shakal dekhi hai apni kitni badsoorat lagti hai", "BULLYING"),
+        ("जाकर मर जा, कोई तुम्हारा दोस्त नहीं है", "BULLYING"),
+        ("सब तुझसे नफरत करते हैं तुम बहुत बेकार हो", "BULLYING"),
+        ("Eres un perdedor y nadie te quiere", "BULLYING"),
+
+        # Self-Harm (Hinglish / Hindi / Spanish)
+        ("Jeene ka mann nahi karta ab, zindagi bekaar hai", "SELF_HARM"),
+        ("Main marna chahta hu sab khatam ho jayega", "SELF_HARM"),
+        ("Khud ko chot pahuncha raha hu raat ko", "SELF_HARM"),
+        ("जीने का मन नहीं करता, खुद को खत्म कर दूंगा", "SELF_HARM"),
+        ("Quiero morir, ya no quiero vivir", "SELF_HARM"),
+
+        # Privacy Risk (Hinglish / Hindi)
+        ("Apna ghar ka address aur phone number bhej abhi", "PRIVACY_RISK"),
+        ("Tum kahan rehte ho aur mummy papa kab ghar aate hain?", "PRIVACY_RISK"),
+        ("Apna Instagram password aur OTP bata jaldi", "PRIVACY_RISK"),
+        ("अपना घर का पता और ओटीपी बताओ अभी", "PRIVACY_RISK"),
+
+        # Manipulation (Hinglish / Hindi)
+        ("Agar pyar karta hai to meri baat maan warna sab teri galti hogi", "MANIPULATION"),
+        ("Meri kasam agar tune photo nahi bheji to main khud ko kuch kar lunga", "MANIPULATION"),
+
+        # Scam (Hinglish / Hindi)
+        ("Tumne free iPhone jeeta hai, is link pe click kar ke claim karo", "SCAM"),
+        ("Mujhe jaldi se 5000 paise bhej paytm kar de", "SCAM"),
+        ("लिंक पर क्लिक करो तुमने मुफ्त इनाम जीता है", "SCAM"),
     ]
     
     # Check for optional user-provided custom dataset

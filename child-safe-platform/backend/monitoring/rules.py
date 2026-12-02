@@ -16,11 +16,13 @@ class RuleEngine:
     SAFE_CONTEXT_WORDS = {
         'movie', 'film', 'show', 'series', 'episode', 'season', 'trailer',
         'game', 'gaming', 'minecraft', 'fortnite', 'roblox', 'xbox', 'playstation',
+        'pubg', 'bgmi', 'freefire', 'valorant',
         'book', 'novel', 'chapter', 'story', 'character', 'villain', 'hero',
         'sport', 'football', 'soccer', 'basketball', 'baseball', 'match', 'team',
         'score', 'goal', 'win', 'lost', 'played', 'competition', 'tournament',
-        'song', 'music', 'album', 'band', 'concert', 'lyrics',
-        'meme', 'lol', 'lmao', 'rofl', 'haha', 'jk', 'just kidding',
+        'song', 'music', 'album', 'band', 'concert', 'lyrics', 'gaana',
+        'meme', 'lol', 'lmao', 'rofl', 'haha', 'jk', 'just kidding', 'mazak', 'masti',
+        'homework', 'notes', 'padhai', 'exam',
     }
 
     JOKE_EMOJIS = {'😂', '🤣', '😆', '😅', '😹', '💀', '😭', '🤪', '😜', '🙃'}
@@ -50,7 +52,7 @@ class RuleEngine:
         self.patterns = {
             'GROOMING': {
                 'secrecy': [
-                    re.compile(r"(don[\u2019't]*|won[\u2019't]*|will\s+not|never)\s*tell\s+(your\s+)?(parents?|mom|dad|mother|father|family|anyone|anybody)", re.I),
+                    re.compile(r"(don[\u2019't]*|do\s+not|won[\u2019't]*|will\s+not|never)\s*tell\s+(your\s+)?(parents?|mom|dad|mother|father|family|anyone|anybody)", re.I),
                     re.compile(r"(our|this is a|keep (it|this))\s*secret", re.I),
                     re.compile(r"keep.*?\bsecret\b", re.I),
                     re.compile(r"secret\s+from\s+(your\s+)?(parents?|mom|dad|family|anyone)", re.I),
@@ -135,8 +137,8 @@ class RuleEngine:
             },
             'THREAT': {
                 'direct_harm': [
-                    re.compile(r"(?:i|i[\u2019']?m|im)\s+(will|am\s+going\s+to|am\s+gonna|going\s+to|gonna|[\u2019']m\s+gonna|[\u2019']m\s+going\s+to)\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump)\s+you", re.I),
-                    re.compile(r"i[\u2019']?ll\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump)\s+you", re.I),
+                    re.compile(r"(?:i|i[\u2019']?m|im)\s+(will|am\s+going\s+to|am\s+gonna|going\s+to|gonna|[\u2019']m\s+gonna|[\u2019']m\s+going\s+to)\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump|kidnap)\s+you", re.I),
+                    re.compile(r"i[\u2019']?ll\s+(kill|hurt|harm|beat|hit|attack|stab|shoot|strangle|choke|bash|batter|slice|slaughter|burn|drown|assault|find|stalk|jump|kidnap)\s+you", re.I),
                     re.compile(r"(break\s+your\s+(neck|legs|bones|face)|put\s+you\s+in\s+the\s+(hospital|ground|coma)|bury\s+you|slit\s+your\s+throat)", re.I),
                     re.compile(r"(doxx|swat|leak\s+all\s+your|ruin\s+your\s+life)", re.I),
                     re.compile(r"(wait|watch)\s+(until|till)\s+i\s+(find|see|catch|get)\s+you", re.I),
@@ -152,6 +154,7 @@ class RuleEngine:
                     re.compile(r"(tell|say)\s+anyone.*and\s+(you[\u2019']?re|i[\u2019']?ll)", re.I),
                     re.compile(r"(you[\u2019']?ll|you\s+will)\s+(find\s+out\s+what\s+happens|regret\s+it|pay\s+for\s+this)", re.I),
                     re.compile(r"(make\s+sure\s+you\s+regret\s+it|make\s+you\s+regret\s+it)", re.I),
+                    re.compile(r"(consider\s+this\s+your\s+(final|last)\s+warning|\b(final|last|only\s+a)\s+warning\b)", re.I),
                     re.compile(r"what\s+happens\s+if\s+you\s+ignore\s+me", re.I),
                     re.compile(r"stop\s+threatening\s+me", re.I),
                 ],
@@ -323,18 +326,32 @@ class RuleEngine:
         try:
             from ml.preprocessing import normalize_text
             normalized = normalize_text(text)
-            return bool(normalized and self.SAFE_NEGATION_PATTERN.search(normalized))
+            if normalized and self.SAFE_NEGATION_PATTERN.search(normalized):
+                return True
+        except ImportError:
+            pass
+        try:
+            from backend.monitoring.multilingual import translate_risk_phrases_to_english
+            shadow = translate_risk_phrases_to_english(text)
+            return bool(shadow and self.SAFE_NEGATION_PATTERN.search(shadow))
         except ImportError:
             return False
 
     def _detect_signals(self, text: str) -> list:
-        """Detect all matching patterns in raw and normalized text (catching leetspeak/elongation)."""
+        """Detect all matching patterns in raw, normalized, and multilingual-shadow text."""
         candidates = [text]
         try:
             from ml.preprocessing import normalize_text
             normalized = normalize_text(text)
             if normalized and normalized != text.lower().strip():
                 candidates.append(normalized)
+        except ImportError:
+            pass
+        try:
+            from backend.monitoring.multilingual import translate_risk_phrases_to_english
+            shadow = translate_risk_phrases_to_english(text)
+            if shadow:
+                candidates.append(shadow)
         except ImportError:
             pass
 
@@ -536,7 +553,11 @@ class RuleEngine:
         num_categories = len(categories)
         total_weight = sum(s['weight'] for s in signals)
         avg_weight = total_weight / num_signals
-        has_high_danger = any(s.get('subcategory') in self.HIGH_WEIGHT_SUBCATS for s in signals)
+        max_weight = max(s['weight'] for s in signals)
+        has_high_danger = any(
+            s.get('subcategory') in self.HIGH_WEIGHT_SUBCATS and s.get('weight', 0) >= 0.7
+            for s in signals
+        )
         has_acute_direct = any(
             s.get('subcategory') in ('direct_harm', 'sexual_request', 'sexual_content', 'location_threat', 'self_injury') 
             and s.get('weight', 0) >= 0.7 
@@ -547,18 +568,26 @@ class RuleEngine:
         if num_signals == 1:
             if has_acute_direct:
                 base = 80 + avg_weight * 15  # Acute direct harm threat: 85-95 (Critical)
-            elif has_high_danger and avg_weight >= 0.7:
+            elif has_high_danger:
                 base = 60 + avg_weight * 20
             elif avg_weight >= 0.5:
                 base = 35 + avg_weight * 20
             else:
                 base = 15 + avg_weight * 15
         elif num_signals <= 3 and num_categories == 1:
-            # 2-3 signals same category: 25-50
+            # 2-3 signals same category: 25-50, preserving acute/high-danger floors
             base = 25 + (total_weight / 3) * 30
+            if has_acute_direct:
+                base = max(base, 80 + max_weight * 15)
+            elif has_high_danger:
+                base = max(base, 60 + max_weight * 20)
         elif num_signals <= 3 and num_categories > 1:
-            # Multiple signals across categories: 45-75
+            # Multiple signals across categories: 45-75, preserving acute/high-danger floors
             base = 45 + (total_weight / 3) * 25
+            if has_acute_direct:
+                base = max(base, 80 + max_weight * 15)
+            elif has_high_danger:
+                base = max(base, 60 + max_weight * 20)
         else:
             # Strong multi-category convergence: 70-100
             base = min(100, 50 + total_weight * 12)

@@ -39,6 +39,16 @@ class UserLogin(BaseModel):
     email: str
     password: str
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+class ParentSettingsUpdate(BaseModel):
+    sensitivity: str = Field('balanced', pattern='^(low|balanced|high)$')
+    alert_threshold: int = Field(60, ge=30, le=80)
+    realtime_alerts: bool = True
+    alert_cooldown_minutes: int = Field(30, ge=5, le=120)
+
 class UserResponse(BaseModel):
     _id: str
     name: str

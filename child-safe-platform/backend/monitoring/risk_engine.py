@@ -15,6 +15,7 @@ from backend.monitoring.ml_model import MLClassifier
 from backend.monitoring.context import ContextAnalyzer
 from backend.monitoring.behaviour import BehaviourAnalyzer
 from backend.monitoring.llm_analyzer import LLMAnalyzer
+from backend.monitoring.multilingual import analyze_multilingual
 
 try:
     from backend.config.settings import settings
@@ -94,8 +95,10 @@ class RiskEngine:
         contact_id = participants.get('contact_id')
         contact_name = participants.get('contact_name', 'Unknown')
 
-        # Step 3: Clean text
+        # Step 3: Clean text & detect language/multilingual shadow
         cleaned_content = clean_text(content)
+        lang_info = analyze_multilingual(content)
+        detected_language = lang_info.get('language', 'en')
 
         # ===== LAYER 1: Rule Engine =====
         rule_result = self.rule_engine.analyze(content, conversation_history)
@@ -169,7 +172,16 @@ class RiskEngine:
             'llm': llm_score,
         }
 
+        # Load linked parent's custom monitoring settings if configured
+        parent_cfg = self._get_parent_settings(child_id)
+
         final_score = self._fuse_scores(layer_scores, llm_used)
+        if parent_cfg and final_score > 0:
+            sens = parent_cfg.get('sensitivity', 'balanced')
+            if sens == 'high':
+                final_score = min(100.0, final_score + 8.0)
+            elif sens == 'low':
+                final_score = max(0.0, final_score - 8.0)
 
         # Acute Threat Safety Override:
         # A direct harm threat (e.g. "i will kill you"), explicit sexual predation,
@@ -186,6 +198,9 @@ class RiskEngine:
         elif rule_score >= 30:
             # Active risk floor: rule-identified threats/risks must not be diluted to SAFE
             rule_floor = float(rule_score) * 0.85
+            if ml_confident and ml_score >= 70:
+                # Strong corroboration between Layer 1 rules and Layer 2 ML on a new/short chat
+                rule_floor = max(rule_floor, float(rule_score) * 0.45 + float(ml_score) * 0.55)
             final_score = max(final_score, rule_floor)
 
         severity = get_severity(int(final_score))
@@ -202,6 +217,8 @@ class RiskEngine:
         reasons.extend(behaviour_result.get('signals', []))
         if llm_used and llm_result.get('reason'):
             reasons.append(f"LLM: {llm_result['reason']}")
+        if detected_language != 'en' and int(final_score) >= 30:
+            reasons.append(f"Multilingual detection ({detected_language.upper()})")
 
         # Merge all categories
         all_categories = dict(merged_categories)
@@ -224,6 +241,7 @@ class RiskEngine:
             'message_id': message.get('message_id'),
             'risk_score': int(final_score),
             'severity': severity,
+            'language': detected_language,
             'categories': all_categories,
             'rule_score': rule_score,
             'ml_score': ml_score,
@@ -242,6 +260,7 @@ class RiskEngine:
             layer_scores=layer_scores,
             behaviour_result=behaviour_result,
             ml_result=ml_result,
+            parent_cfg=parent_cfg,
             conversation_id=conversation_id,
             child_id=child_id,
             contact_id=contact_id,
@@ -253,6 +272,7 @@ class RiskEngine:
         return {
             'risk_score': int(final_score),
             'severity': severity,
+            'language': detected_language,
             'categories': all_categories,
             'reasons': reasons[:10],
             'should_alert': should_alert,
@@ -295,13 +315,14 @@ class RiskEngine:
         categories: dict,
         reasons: list,
         ml_result: Optional[dict] = None,
+        parent_cfg: Optional[dict] = None,
     ) -> Tuple[bool, Optional[dict]]:
         # STRICT RULE: Never generate alerts when the overall severity is SAFE (score < 30)
         if severity == 'SAFE' or final_score < 30:
             return False, None
 
         # Only alert for actionable risk:
-        # - HIGH/CRITICAL (>= 60): always alert
+        # - HIGH/CRITICAL (>= 60, or >= custom alert_threshold when configured): alert
         # - MODERATE (30-59): require multi-signal corroboration so a single uncertain ML score does not spam
         has_risk_category = any(
             score >= 0.25 for cat, score in categories.items() if cat != 'SAFE'
@@ -314,11 +335,16 @@ class RiskEngine:
             or behaviour_result.get('trend') == 'increasing'
         )
 
+        custom_threshold = parent_cfg.get('alert_threshold') if parent_cfg else None
         should_alert = False
-        if final_score >= 60:
-            should_alert = True
-        elif final_score >= 35 and has_risk_category and corroborated:
-            should_alert = True
+        if custom_threshold is not None:
+            if final_score >= custom_threshold and (final_score >= 60 or (has_risk_category and corroborated)):
+                should_alert = True
+        else:
+            if final_score >= 60:
+                should_alert = True
+            elif final_score >= 35 and has_risk_category and corroborated:
+                should_alert = True
 
         if should_alert:
             logger.info(
@@ -330,7 +356,8 @@ class RiskEngine:
             return False, None
 
         # Check cooldown
-        if self._is_cooldown_active(conversation_id):
+        cooldown_override = parent_cfg.get('alert_cooldown_minutes') if parent_cfg else None
+        if self._is_cooldown_active(conversation_id, cooldown_minutes=cooldown_override):
             # Override cooldown if risk jumped significantly, severity escalated, or a new critical category appeared
             recent_alert = self._get_last_alert(conversation_id)
             if recent_alert:
@@ -405,14 +432,27 @@ class RiskEngine:
 
         return True, alert_data
 
-    def _is_cooldown_active(self, conversation_id: str) -> bool:
+    def _get_parent_settings(self, child_id: Optional[str]) -> Optional[dict]:
+        """Load custom monitoring settings for the child's linked parent, if saved."""
+        try:
+            if self.db is None or not child_id:
+                return None
+            link = self.db.parent_child_links.find_one({'child_id': child_id})
+            if not link or not link.get('parent_id'):
+                return None
+            return self.db.parent_settings.find_one({'parent_id': link['parent_id']})
+        except Exception:
+            return None
+
+    def _is_cooldown_active(self, conversation_id: str, cooldown_minutes: Optional[int] = None) -> bool:
         """Check if an unresolved alert was recently sent for this conversation."""
         try:
             if self.db is None:
                 return False
-            cooldown_minutes = getattr(
-                settings, 'ALERT_COOLDOWN_MINUTES', 30
-            )
+            if cooldown_minutes is None:
+                cooldown_minutes = getattr(
+                    settings, 'ALERT_COOLDOWN_MINUTES', 30
+                )
             if cooldown_minutes <= 0:
                 return False
             cutoff = datetime.now(timezone.utc) - timedelta(minutes=cooldown_minutes)

@@ -63,11 +63,13 @@ def create_indexes():
     # Parent-child links
     db.parent_child_links.create_index([('parent_id', ASCENDING)])
     db.parent_child_links.create_index([('child_id', ASCENDING)])
+    # Parent settings
+    db.parent_settings.create_index([('parent_id', ASCENDING)], unique=True)
     print('Database indexes created successfully')
 
 PERSIST_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'data')
 PERSIST_FILE = os.path.join(PERSIST_DIR, 'db_storage.pkl')
-COLLECTIONS = ['users', 'conversations', 'messages', 'risk_scores', 'alerts', 'behaviour_profiles', 'audit_logs', 'parent_child_links']
+COLLECTIONS = ['users', 'conversations', 'messages', 'risk_scores', 'alerts', 'behaviour_profiles', 'audit_logs', 'parent_child_links', 'parent_settings']
 
 def save_mock_db():
     """Persist in-memory database collections to disk so messages and history survive restarts."""

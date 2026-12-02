@@ -54,6 +54,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const attemptsRef = useRef(0);
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSent = useRef<Record<string, number>>({});
+  const seenAlertIdsRef = useRef<Set<string>>(new Set());
 
   const emit = useCallback((event: SocketEvent) => {
     listenersRef.current.forEach((l) => {
@@ -64,6 +65,23 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
   }, []);
+
+  const dispatchAlert = useCallback(
+    (alert?: Alert) => {
+      if (!alert) return;
+      if (alert.alert_id) {
+        if (seenAlertIdsRef.current.has(alert.alert_id)) return;
+        seenAlertIdsRef.current.add(alert.alert_id);
+        if (seenAlertIdsRef.current.size > 100) {
+          const oldest = seenAlertIdsRef.current.values().next().value;
+          if (oldest) seenAlertIdsRef.current.delete(oldest);
+        }
+      }
+      setNewParentAlert(alert);
+      emit({ type: 'alert', alert });
+    },
+    [emit]
+  );
 
   const subscribe = useCallback((listener: Listener) => {
     listenersRef.current.add(listener);
@@ -134,8 +152,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           emit(data);
           break;
         case 'alert':
-          if (data.alert) setNewParentAlert(data.alert);
-          emit(data);
+          dispatchAlert(data.alert);
           break;
         default:
           break;
@@ -196,7 +213,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       alertWs.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type === 'alert' && data.alert) setNewParentAlert(data.alert);
+          if (data.type === 'alert' && data.alert) {
+            dispatchAlert(data.alert);
+          }
         } catch {
           /* ignore */
         }
@@ -214,7 +233,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       alertWsRef.current = null;
     };
     // Reconnect only when the logged-in identity changes
-  }, [token, userId, isParent, emit]);
+  }, [token, userId, isParent, emit, dispatchAlert]);
 
   const sendMessage = useCallback(
     (conversationId: string, content: string, clientId?: string) => {

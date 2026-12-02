@@ -20,7 +20,9 @@ MODEL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path
 
 # Fast-path pattern for friendly conversational greetings, check-ins, and pleasantries
 BENIGN_GREETINGS_PATTERN = re.compile(
-    r"^(hi+|hey+|hello+|hola|howdy|sup|yo|"
+    r"^(hi+|hey+|hello+|hola|howdy|sup|yo|namaste|namaskar|kaise\s+ho|kya\s+haal(\s+hai)?|sab\s+(badhiya|theek)(\s+hai)?|"
+    r"(main|mein|i'?m)\s+(theek|thik|badhiya)(\s+(hu|hun|hoon))?|"
+    r"como\s+estas|bonjour|ciao|"
     r"how\s+(are\s+(you|u)|r\s+u|is\s+it\s+going|are\s+things|are\s+you\s+doing|r\s+u\s+doing)|"
     r"what('?s|\s+is)\s+up|wyd|what\s+are\s+(you|u)\s+(doing|up\s+to)|"
     r"(i'?m\s+|am\s+)?(good|fine|doing\s+(well|good)|all\s+good|pretty\s+good|not\s+bad|great|chilling)|"
@@ -138,12 +140,22 @@ class MLClassifier:
                     'cleaned_text': cleaned,
                 }
 
+            # Evaluate multilingual canonical shadow if available
+            candidate_text = cleaned
+            try:
+                from backend.monitoring.multilingual import translate_risk_phrases_to_english
+                shadow = translate_risk_phrases_to_english(text)
+                if shadow:
+                    candidate_text = f"{cleaned} {shadow}".strip()
+            except ImportError:
+                pass
+
             # Inference using pipeline or separate components
             if self.pipeline is not None:
-                probabilities = self.pipeline.predict_proba([cleaned])[0]
-                prediction = self.pipeline.predict([cleaned])[0]
+                probabilities = self.pipeline.predict_proba([candidate_text])[0]
+                prediction = self.pipeline.predict([candidate_text])[0]
             elif self.model is not None and self.vectorizer is not None:
-                text_vector = self.vectorizer.transform([cleaned])
+                text_vector = self.vectorizer.transform([candidate_text])
                 probabilities = self.model.predict_proba(text_vector)[0]
                 prediction = self.model.predict(text_vector)[0]
             else:

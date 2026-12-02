@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
 import { ChildAccount } from '../types';
 import { useAuth } from './AuthContext';
+import { useSocket } from './SocketContext';
 
 interface ParentChildContextType {
   children: ChildAccount[];
@@ -17,16 +18,17 @@ const ParentChildContext = createContext<ParentChildContextType | undefined>(und
 
 export const ParentChildProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isParent } = useAuth();
+  const { subscribe } = useSocket();
   const [childrenList, setChildrenList] = useState<ChildAccount[]>([]);
   const [selectedChildId, setSelectedChildIdState] = useState<string | null>(() => {
     return localStorage.getItem('parent_active_child_id') || null;
   });
   const [loadingChildren, setLoadingChildren] = useState(false);
 
-  const fetchChildren = async () => {
+  const fetchChildren = useCallback(async (silent = false) => {
     if (!isParent) return;
     try {
-      setLoadingChildren(true);
+      if (!silent) setLoadingChildren(true);
       const res = await api.get('/parent/children');
       const kids: ChildAccount[] = res.data.children || [];
       setChildrenList(kids);
@@ -44,9 +46,9 @@ export const ParentChildProvider: React.FC<{ children: React.ReactNode }> = ({ c
     } catch (err) {
       console.error('Failed to load parent children', err);
     } finally {
-      setLoadingChildren(false);
+      if (!silent) setLoadingChildren(false);
     }
-  };
+  }, [isParent]);
 
   useEffect(() => {
     if (isParent && user) {
@@ -55,7 +57,17 @@ export const ParentChildProvider: React.FC<{ children: React.ReactNode }> = ({ c
       setChildrenList([]);
       setSelectedChildIdState(null);
     }
-  }, [user?._id, isParent]);
+  }, [user?._id, isParent, fetchChildren]);
+
+  // Keep ChildSwitcher badges and risk scores updated on live alerts
+  useEffect(() => {
+    if (!isParent) return;
+    return subscribe((event) => {
+      if (event.type === 'alert') {
+        fetchChildren(true);
+      }
+    });
+  }, [isParent, subscribe, fetchChildren]);
 
   const setSelectedChildId = (id: string) => {
     setSelectedChildIdState(id);

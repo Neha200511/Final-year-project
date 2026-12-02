@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../../services/api';
 import { ReportSummary } from '../../types';
 import { useParentChild } from '../../context/ParentChildContext';
+import { useSocket } from '../../context/SocketContext';
 import { GlassCard } from '../../components/common/GlassCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { LoadingSpinner } from '../../components/common/States';
@@ -10,24 +11,37 @@ import clsx from 'clsx';
 
 export const Reports: React.FC = () => {
   const { children, selectedChildId, setSelectedChildId, selectedChild } = useParentChild();
+  const { subscribe } = useSocket();
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const fetchReport = async () => {
-      try {
-        setLoading(true);
-        const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
-        const res = await api.get(`/parent/reports${childParam}`);
-        setReport(res.data);
-      } catch (err) {
-        console.error('Failed to load safety report', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchReport();
+  const fetchReport = useCallback(async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const childParam = selectedChildId ? `?child_id=${selectedChildId}` : '';
+      const res = await api.get(`/parent/reports${childParam}`);
+      setReport(res.data);
+    } catch (err) {
+      console.error('Failed to load safety report', err);
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [selectedChildId]);
+
+  useEffect(() => {
+    fetchReport();
+  }, [fetchReport]);
+
+  useEffect(() => {
+    return subscribe((event) => {
+      if (event.type === 'alert') {
+        const alertChildId = event.alert?.child_id;
+        if (!selectedChildId || !alertChildId || alertChildId === selectedChildId) {
+          fetchReport(true);
+        }
+      }
+    });
+  }, [subscribe, selectedChildId, fetchReport]);
 
   const handlePrint = () => {
     window.print();

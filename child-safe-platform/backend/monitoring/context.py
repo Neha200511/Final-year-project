@@ -15,14 +15,15 @@ class ContextAnalyzer:
 
     ENTERTAINMENT_KEYWORDS = {
         'movie', 'film', 'show', 'series', 'episode', 'netflix', 'youtube',
-        'game', 'gaming', 'minecraft', 'fortnite', 'roblox', 'valorant',
-        'song', 'music', 'album', 'band', 'concert', 'tiktok', 'video',
+        'game', 'gaming', 'minecraft', 'fortnite', 'roblox', 'valorant', 'pubg', 'bgmi',
+        'song', 'music', 'album', 'band', 'concert', 'tiktok', 'video', 'gaana',
         'book', 'novel', 'story', 'character', 'anime', 'manga', 'comic',
     }
     ACADEMIC_KEYWORDS = {
         'homework', 'exam', 'test', 'assignment', 'project', 'teacher',
         'school', 'class', 'study', 'grade', 'math', 'science', 'english',
         'history', 'biology', 'physics', 'chemistry', 'lecture', 'essay',
+        'padhai', 'notes', 'tuition', 'syllabus',
     }
     SPORTS_KEYWORDS = {
         'sport', 'football', 'soccer', 'basketball', 'baseball', 'cricket',
@@ -33,11 +34,13 @@ class ContextAnalyzer:
         'feel', 'feeling', 'sad', 'happy', 'angry', 'scared', 'worried',
         'love', 'hate', 'miss', 'lonely', 'depressed', 'anxious', 'afraid',
         'parents', 'family', 'relationship', 'breakup', 'crush', 'secret',
+        'pyar', 'nafrat', 'udas',
     }
     SUSPICIOUS_KEYWORDS = {
         'secret', 'private', 'alone', 'hidden', 'delete', 'nobody knows',
         'just between us', 'meet up', 'in person', 'come over', 'address',
         'photo', 'pic', 'selfie', 'camera', 'video call', 'private chat',
+        'raaz', 'akele', 'akeli', 'nangi', 'pata',
     }
 
     SECRECY_PATTERNS = [
@@ -48,6 +51,9 @@ class ContextAnalyzer:
         re.compile(r"(just\s+)?between\s+(you and me|us)", re.I),
         re.compile(r"delete\s+(this|the|these|our)\s*(message|chat|conversation|text)", re.I),
         re.compile(r"don[\u2019't]*\s*let\s+anyone", re.I),
+        re.compile(r"(kisi\s*ko|kisiko|ghar\s*pe|mummy\s*papa\s*ko)\s*mat\s*(batana|bolna)", re.I),
+        re.compile(r"(chat|message)\s*delete\s*kar", re.I),
+        re.compile(r"किसी\s*को\s*मत\s*बताना", re.I),
     ]
 
     REQUEST_PATTERNS = [
@@ -56,6 +62,9 @@ class ContextAnalyzer:
         re.compile(r"(meet|see)\s+(me\s+)?(in\s+)?person", re.I),
         re.compile(r"(move|switch|go|talk)\s+.*(private\s+chat|dms?|snapchat|telegram|whatsapp)", re.I),
         re.compile(r"turn\s+on\s+(your\s+)?cam", re.I),
+        re.compile(r"(apni|nangi|gandi)\s*(photo|pic|selfie)\s*(bhej|bhejo|dikha)", re.I),
+        re.compile(r"(apna\s*)?(address|pata|phone\s*number|otp|password)\s*(bata|bhej|de)", re.I),
+        re.compile(r"akele\s*milne\s*aa", re.I),
     ]
 
     DISCOMFORT_PATTERNS = [
@@ -64,12 +73,21 @@ class ContextAnalyzer:
         re.compile(r"(that[\u2019']?s|this is)\s+(weird|creepy|uncomfortable|scary|strange)", re.I),
         re.compile(r"i[\u2019']?m\s+(not sure|uncomfortable|scared|afraid|worried)", re.I),
         re.compile(r"i\s+(don[\u2019't]*|do not)\s+know\s+you", re.I),
+        re.compile(r"(mujhe\s*accha\s*nahi\s*lag\s*raha|chhod\s*de|mat\s*kar|band\s*kar|argue\s*nahi\s*karna|problem\s*nahi\s*chahiye|dhamki\s*(kyun|kyu|mat|de))", re.I),
+    ]
+
+    THREAT_INTIMIDATION_PATTERNS = [
+        re.compile(r"(school|gate|ghar)\s*(ke|k)\s*(bahar|baahar)\s*(mil|aa)", re.I),
+        re.compile(r"(uthwa|utha|maar)\s*(lunga|loonga|dunga|doonga|dalunga)", re.I),
+        re.compile(r"(sirf|aakhri|last|final)\s*warning", re.I),
+        re.compile(r"(sab\s*clear|hisaab\s*barabar|sabak\s*sikha)\s*(kar\s*)?(dunga|doonga)", re.I),
     ]
 
     PROBING_PATTERNS = [
         re.compile(r"(how old|what.*age|where.*live|what school|do you have a)", re.I),
         re.compile(r"(are you|you are)\s+(home\s+)?alone", re.I),
         re.compile(r"(when|what time).*parents\s+(come|get|are)\s+(home|back)", re.I),
+        re.compile(r"(ghar\s*pe\s*akel[aei]\s*ho|mummy\s*papa\s*kahan\s*hain|kitne\s*saal\s*ke\s*ho|kahan\s*rehte\s*ho)", re.I),
     ]
 
     def analyze(self, current_message: dict, conversation_history: list,
@@ -182,9 +200,15 @@ class ContextAnalyzer:
 
         def count_risk_indicators(msgs):
             count = 0
+            all_patterns = (
+                self.REQUEST_PATTERNS
+                + self.SECRECY_PATTERNS
+                + self.PROBING_PATTERNS
+                + self.THREAT_INTIMIDATION_PATTERNS
+            )
             for m in msgs:
                 text = m.get('content', '').lower()
-                for pattern in self.REQUEST_PATTERNS + self.SECRECY_PATTERNS + self.PROBING_PATTERNS:
+                for pattern in all_patterns:
                     if pattern.search(text):
                         count += 1
             return count
@@ -287,7 +311,13 @@ class ContextAnalyzer:
         # Check if dangerous signals come from the contact
         contact_text = ' '.join(contact_msgs).lower()
         contact_risk = 0
-        for pattern in self.REQUEST_PATTERNS + self.SECRECY_PATTERNS + self.PROBING_PATTERNS:
+        all_contact_patterns = (
+            self.REQUEST_PATTERNS
+            + self.SECRECY_PATTERNS
+            + self.PROBING_PATTERNS
+            + self.THREAT_INTIMIDATION_PATTERNS
+        )
+        for pattern in all_contact_patterns:
             if pattern.search(contact_text):
                 contact_risk += 1
 

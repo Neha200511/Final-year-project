@@ -311,6 +311,11 @@ async def _notify_parent(alert_data: dict):
         if not parent_id:
             continue
 
+        # Respect parent's real-time push notification setting (alerts remain saved in DB)
+        parent_cfg = db.parent_settings.find_one({'parent_id': parent_id})
+        if parent_cfg and parent_cfg.get('realtime_alerts') is False:
+            continue
+
         # Dedicated parent alert socket
         if parent_id in parent_connections:
             try:
