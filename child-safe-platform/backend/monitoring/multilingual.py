@@ -114,6 +114,7 @@ MULTILINGUAL_PHRASE_MAP: List[Tuple[re.Pattern, str]] = [
     (re.compile(r"(movie|film|serial)\s*(me|mein)\s*(villain|hero)", re.I), "the villain in the movie"),
     (re.compile(r"(main\s*tujhe\s*kabhi\s*chot\s*nahi|kuch\s*nahi\s*karunga|mazak\s*kar\s*raha\s*tha)", re.I), "i would never hurt you just kidding"),
     (re.compile(r"(notes|homework|assignment|pdf)\s*(bhej|bhejo|send)", re.I), "send homework notes"),
+    (re.compile(r"(नोट्स|होमवर्क|असाइनमेंट|परीक्षा).*?(भेज|भेजो|दो|देना)", re.I), "send homework notes for exam"),
 ]
 
 

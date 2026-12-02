@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.config.settings import settings
@@ -16,14 +17,19 @@ app = FastAPI(
 )
 
 # CORS configuration
+_allowed_origins = [
+    settings.FRONTEND_URL.rstrip('/'),
+    'http://localhost:5173',
+    'http://localhost:3000',
+    'http://127.0.0.1:5173',
+]
+_render_url = os.getenv('RENDER_EXTERNAL_URL', '').rstrip('/')
+if _render_url:
+    _allowed_origins.append(_render_url)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        settings.FRONTEND_URL,
-        'http://localhost:5173',
-        'http://localhost:3000',
-        'http://127.0.0.1:5173'
-    ],
+    allow_origins=[o for o in _allowed_origins if o],
     allow_credentials=True,
     allow_methods=['*'],
     allow_headers=['*'],

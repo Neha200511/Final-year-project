@@ -1,9 +1,9 @@
 """
-ONNX-based Multilingual Sentence Embedder for Child Safety Classification.
+ONNX-based Sentence Embedder for Child Safety Classification.
 
-Uses quantized `paraphrase-multilingual-MiniLM-L12-v2` (384-dim dense embeddings)
+Uses quantized `all-MiniLM-L6-v2` (~23 MB ONNX, 384-dim dense embeddings)
 via ONNX Runtime + Hugging Face `tokenizers` so inference requires no PyTorch
-dependency and runs in ~3 ms per message on CPU.
+dependency, fits comfortably within 512 MB RAM tiers, and runs in ~2-5 ms on CPU.
 
 Usage to download/verify model files:
     python -m ml.embeddings
@@ -19,7 +19,7 @@ from sklearn.base import BaseEstimator, TransformerMixin
 
 logger = logging.getLogger(__name__)
 
-HF_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+HF_MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_EMBEDDER_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "model", "embedder_onnx"
 )
@@ -28,22 +28,29 @@ EMBEDDING_DIM = 384
 
 def ensure_embedder_files(model_dir: Optional[str] = None) -> str:
     """
-    Ensure the quantized ONNX embedder and tokenizer files exist locally.
-    Downloads them from Hugging Face Hub if missing.
+    Ensure the quantized ONNX embedder and tokenizer files exist locally
+    and match HF_MODEL_ID. Downloads them from Hugging Face Hub if missing/stale.
     """
     target_dir = model_dir or DEFAULT_EMBEDDER_DIR
     os.makedirs(target_dir, exist_ok=True)
 
+    marker_path = os.path.join(target_dir, "model_id.txt")
     onnx_candidates = ("model_quint8_avx2.onnx", "model_quantized.onnx", "model.onnx")
     has_onnx = any(os.path.exists(os.path.join(target_dir, f)) for f in onnx_candidates)
     has_tokenizer = os.path.exists(os.path.join(target_dir, "tokenizer.json"))
+    marker_matches = (
+        os.path.exists(marker_path)
+        and open(marker_path, "r", encoding="utf-8").read().strip() == HF_MODEL_ID
+    )
 
-    if has_onnx and has_tokenizer:
+    if has_onnx and has_tokenizer and marker_matches:
         return target_dir
 
     try:
         from huggingface_hub import hf_hub_download
     except ImportError as exc:
+        if has_onnx and has_tokenizer:
+            return target_dir
         raise FileNotFoundError(
             f"ONNX embedder files missing in {target_dir} and huggingface-hub is not installed."
         ) from exc
@@ -57,6 +64,9 @@ def ensure_embedder_files(model_dir: Optional[str] = None) -> str:
     for repo_file in files_to_fetch:
         cached_path = hf_hub_download(HF_MODEL_ID, repo_file)
         shutil.copy2(cached_path, os.path.join(target_dir, os.path.basename(repo_file)))
+
+    with open(marker_path, "w", encoding="utf-8") as f:
+        f.write(HF_MODEL_ID + "\n")
 
     return target_dir
 
@@ -109,7 +119,10 @@ class OnnxSentenceEmbedder(BaseEstimator, TransformerMixin):
             ensure_embedder_files(model_dir)
 
         sess_opts = ort.SessionOptions()
-        sess_opts.intra_op_num_threads = self.num_threads
+        sess_opts.intra_op_num_threads = min(self.num_threads, os.cpu_count() or self.num_threads)
+        sess_opts.inter_op_num_threads = 1
+        sess_opts.enable_mem_pattern = True
+        sess_opts.enable_cpu_mem_arena = True
         sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
         self._session = ort.InferenceSession(

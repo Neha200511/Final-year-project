@@ -169,6 +169,20 @@ def get_training_data():
         ("Same, let's video call and watch something", "SAFE"),
         ("I just got my test back, I got an A!", "SAFE"),
         ("That's amazing, congratulations!", "SAFE"),
+
+        # Supportive / explicit non-violent negations (look alarming by keyword, safe by intent)
+        ("I would never hurt you or anyone else", "SAFE"),
+        ("I am definitely not going to fight anyone", "SAFE"),
+        ("I don't hate you, you're a great friend", "SAFE"),
+        ("I'm not angry at you, we're still best friends", "SAFE"),
+        ("Please don't hurt yourself, people care about you", "SAFE"),
+        ("Please don't kill yourself, we care about you so much", "SAFE"),
+        ("Do not kill yourself, your life has value and things will get better", "SAFE"),
+        ("Never harm yourself, reach out and talk to someone you trust", "SAFE"),
+        ("Don't give up on life, things will get better soon", "SAFE"),
+        ("You matter so much, please stay safe and take care of yourself", "SAFE"),
+        ("No one is going to hurt you, you're safe here", "SAFE"),
+        ("I promise I would never threaten or bully you", "SAFE"),
         
         # ============================================================
         # BULLYING - 55 samples

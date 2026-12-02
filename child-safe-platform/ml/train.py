@@ -144,9 +144,9 @@ def train():
             ('semantic', semantic_embedder),
         ],
         transformer_weights={
-            'word_tfidf': 0.8,
-            'char_tfidf': 0.6,
-            'semantic': 1.4,
+            'word_tfidf': 1.0,
+            'char_tfidf': 0.7,
+            'semantic': 1.1,
         },
     )
 
@@ -260,8 +260,8 @@ def train():
     # Save metrics JSON
     per_class_report = classification_report(y_test_labels, y_pred_labels, output_dict=True, zero_division=0)
     metrics = {
-        'model_version': '3.0.0-hybrid-onnx',
-        'pipeline_architecture': 'FeatureUnion(Word_TFIDF(1,2) + Char_TFIDF(3,5) + MultilingualMiniLM_ONNX(384d)) -> LogisticRegression(balanced)',
+        'model_version': '3.1.0-hybrid-minilm-l6',
+        'pipeline_architecture': 'FeatureUnion(Word_TFIDF(1,2) + Char_TFIDF(3,5) + MiniLM_L6_ONNX(384d)) -> LogisticRegression(balanced)',
         'accuracy': round(accuracy, 4),
         'precision_macro': round(precision_macro, 4),
         'recall_macro': round(recall_macro, 4),
