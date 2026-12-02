@@ -8,7 +8,10 @@ from backend.alerts.service import (
 from backend.conversations.service import get_user_conversations
 from backend.database.mongodb import get_database
 from backend.utils.helpers import format_timestamp, get_severity, format_user
-from backend.config.settings import settings
+from backend.config.settings import (
+    settings, SENSITIVITY_PRESETS, SETTINGS_FILE,
+    apply_sensitivity_to_settings, get_monitoring_policy
+)
 from datetime import datetime
 
 router = APIRouter(prefix='/api', tags=['Parent Dashboard'])
@@ -43,6 +46,8 @@ async def get_parent_children(current_user: dict = Depends(require_role('PARENT'
     """Retrieve all children linked to this parent account with real-time safety badges."""
     db = get_database()
     child_ids = _get_parent_children_ids(current_user['_id'])
+    policy = get_monitoring_policy(db, parent_id=current_user['_id'])
+    thresholds = policy['risk_thresholds']
     children = []
     
     for cid in child_ids:
@@ -58,14 +63,14 @@ async def get_parent_children(current_user: dict = Depends(require_role('PARENT'
         for conv in conversations:
             risk = get_conversation_risk_summary(conv['conversation_id'])
             score = risk.get('risk_score', 0)
-            if score >= 60:
+            if score >= thresholds['moderate'] + 1:
                 high_risk_contacts += 1
             total_risk += score
             
         avg_risk = total_risk / max(len(conversations), 1)
-        if avg_risk <= 29:
+        if avg_risk <= thresholds['safe']:
             safety_status = 'SAFE'
-        elif avg_risk <= 59:
+        elif avg_risk <= thresholds['moderate']:
             safety_status = 'ATTENTION'
         else:
             safety_status = 'HIGH RISK'
@@ -148,21 +153,23 @@ async def parent_overview(
     open_alerts = db.alerts.count_documents({'child_id': resolved_child_id, 'status': {'$in': ['NEW', 'VIEWED']}})
     
     # Calculate risk per conversation
+    policy = get_monitoring_policy(db, parent_id=current_user['_id'])
+    thresholds = policy['risk_thresholds']
     high_risk_count = 0
     total_risk = 0
     conv_count = len(conversations)
     
     for conv in conversations:
         risk = get_conversation_risk_summary(conv['conversation_id'])
-        if risk['risk_score'] >= 60:
+        if risk['risk_score'] >= thresholds['moderate'] + 1:
             high_risk_count += 1
         total_risk += risk['risk_score']
     
     avg_risk = total_risk / max(conv_count, 1)
     
-    if avg_risk <= 29:
+    if avg_risk <= thresholds['safe']:
         safety_status = 'SAFE'
-    elif avg_risk <= 59:
+    elif avg_risk <= thresholds['moderate']:
         safety_status = 'ATTENTION'
     else:
         safety_status = 'HIGH RISK'
@@ -266,13 +273,78 @@ async def conversation_trends(conversation_id: str, current_user: dict = Depends
     trends = get_risk_trends(conversation_id)
     return trends
 
+def _build_settings_response(policy: dict) -> dict:
+    return {
+        **policy,
+        'presets': SENSITIVITY_PRESETS,
+        'settings_file': str(SETTINGS_FILE),
+    }
+
+
 @router.get('/parent/settings')
 async def get_parent_settings(current_user: dict = Depends(require_role('PARENT'))):
-    return {
-        'risk_weights': settings.RISK_WEIGHTS,
-        'risk_thresholds': settings.RISK_THRESHOLDS,
-        'alert_cooldown_minutes': settings.ALERT_COOLDOWN_MINUTES
-    }
+    db = get_database()
+    policy = get_monitoring_policy(db, parent_id=current_user['_id'])
+    return _build_settings_response(policy)
+
+
+@router.put('/parent/settings')
+@router.post('/parent/settings')
+async def update_parent_settings(payload: dict, current_user: dict = Depends(require_role('PARENT'))):
+    sensitivity = str(payload.get('sensitivity', settings.SENSITIVITY_MODE)).lower().strip()
+    if sensitivity not in SENSITIVITY_PRESETS:
+        raise HTTPException(status_code=400, detail='sensitivity must be one of: low, moderate, high')
+
+    raw_threshold = payload.get('alert_threshold')
+    alert_threshold = None
+    if raw_threshold is not None:
+        try:
+            alert_threshold = max(15, min(80, int(raw_threshold)))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail='alert_threshold must be an integer between 15 and 80')
+
+    raw_cooldown = payload.get('alert_cooldown_minutes')
+    cooldown = None
+    if raw_cooldown is not None:
+        try:
+            cooldown = max(5, min(120, int(raw_cooldown)))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail='alert_cooldown_minutes must be an integer between 5 and 120')
+
+    realtime_alerts = payload.get('realtime_alerts')
+    applied = apply_sensitivity_to_settings(
+        sensitivity=sensitivity,
+        alert_threshold=alert_threshold,
+        realtime_alerts=realtime_alerts,
+        alert_cooldown_minutes=cooldown,
+        persist_file=True,
+    )
+
+    db = get_database()
+    db.parent_settings.update_one(
+        {'parent_id': current_user['_id']},
+        {'$set': {
+            'parent_id': current_user['_id'],
+            'sensitivity': applied['sensitivity'],
+            'alert_threshold': applied['alert_threshold'],
+            'realtime_alerts': applied['realtime_alerts'],
+            'alert_cooldown_minutes': applied['alert_cooldown_minutes'],
+            'risk_thresholds': applied['risk_thresholds'],
+            'risk_weights': applied['risk_weights'],
+            'updated_at': datetime.utcnow(),
+        }},
+        upsert=True,
+    )
+    from backend.database.mongodb import save_mock_db
+    save_mock_db()
+
+    from backend.auth.service import create_audit_log
+    create_audit_log(
+        current_user['_id'],
+        'SETTINGS_UPDATED',
+        f"Monitoring sensitivity set to {applied['sensitivity']} (cutoff={applied['alert_threshold']}%)"
+    )
+    return _build_settings_response(applied)
 
 @router.get('/parent/reports')
 async def get_reports(

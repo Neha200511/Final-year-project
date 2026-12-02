@@ -406,7 +406,7 @@ class ContextAnalyzer:
             score = max(score, 25)  # Minimum for suspicious context
 
         # Signal count ranges
-        if not signals:
+        if not signals and context_type != 'suspicious':
             score = min(score, 15)
         elif len(signals) == 1:
             score = max(score, 15)

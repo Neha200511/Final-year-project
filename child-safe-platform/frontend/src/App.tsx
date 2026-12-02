@@ -209,7 +209,14 @@ export const App: React.FC = () => {
                   </ProtectedRoute>
                 }
               />
-              <Route path="/parent/settings" element={<Navigate to="/parent" replace />} />
+              <Route
+                path="/parent/settings"
+                element={
+                  <ProtectedRoute allowedRoles={['PARENT']}>
+                    <ParentSettings />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/parent/profile"
                 element={

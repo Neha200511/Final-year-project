@@ -9,6 +9,9 @@ def get_registered_children() -> list:
     return [{'_id': str(c['_id']), 'name': c.get('name', 'Child')} for c in children]
 
 def register_user(name: str, email: str, password: str, role: str, child_id: str = None) -> dict:
+    if role == 'PARENT':
+        raise ValueError('Parent registration is disabled. Only one parent account is permitted.')
+
     db = get_database()
     existing = db.users.find_one({'email': email})
     if existing:
@@ -77,17 +80,8 @@ def register_user(name: str, email: str, password: str, role: str, child_id: str
             {'conversation_id': conv['conversation_id']},
             {'$set': {'last_message_at': datetime.utcnow(), 'updated_at': datetime.utcnow()}}
         )
-    elif role == 'PARENT':
-        # Auto-link new parent to the primary child
-        child = db.users.find_one({'role': 'CHILD'})
-        if child:
-            db.parent_child_links.update_one(
-                {'parent_id': user_id},
-                {'$set': {'parent_id': user_id, 'child_id': child['_id']}},
-                upsert=True
-            )
     elif role == 'CHILD':
-        # Auto-link new child to the primary parent
+        # Auto-link new child to the single parent account
         parent = db.users.find_one({'role': 'PARENT'})
         if parent:
             db.parent_child_links.update_one(

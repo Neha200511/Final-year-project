@@ -136,12 +136,18 @@ export const LoginPage: React.FC = () => {
         </GlassCard>
 
         {/* Link to Register */}
-        <p className="text-center text-xs text-slate-500 mt-6">
-          Need an account?{' '}
-          <Link to="/register" className="text-cyan-400 hover:underline">
-            Register new account
-          </Link>
-        </p>
+        {selectedRoleForLogin === 'PARENT' ? (
+          <p className="text-center text-xs text-slate-500 mt-6">
+            Parent account is pre-configured (single guardian policy).
+          </p>
+        ) : (
+          <p className="text-center text-xs text-slate-500 mt-6">
+            Need an account?{' '}
+            <Link to="/register" className="text-cyan-400 hover:underline">
+              Register new account
+            </Link>
+          </p>
+        )}
       </div>
     </div>
   );

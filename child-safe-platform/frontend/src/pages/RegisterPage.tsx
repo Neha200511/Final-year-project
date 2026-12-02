@@ -13,7 +13,8 @@ export const RegisterPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState<UserRole>(selectedRoleForLogin || 'CONTACT');
+  const initialRole: UserRole = selectedRoleForLogin === 'CHILD' ? 'CHILD' : 'CONTACT';
+  const [role, setRole] = useState<UserRole>(initialRole);
   const [childrenList, setChildrenList] = useState<ChildOption[]>([]);
   const [childrenLoading, setChildrenLoading] = useState(false);
   const [selectedChildId, setSelectedChildId] = useState('');
@@ -191,8 +192,10 @@ export const RegisterPage: React.FC = () => {
               >
                 <option value="CONTACT">Contact / Friend</option>
                 <option value="CHILD">Child</option>
-                <option value="PARENT">Parent</option>
               </select>
+              <p className="text-[10px] text-slate-500 mt-1">
+                Only one pre-configured parent account is permitted; registration is for Children and Contacts.
+              </p>
             </div>
 
             {role === 'CONTACT' && (
