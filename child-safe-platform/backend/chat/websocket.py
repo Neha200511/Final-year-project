@@ -277,7 +277,10 @@ async def _analyze_message(message_doc: dict, conversation_id: str, sender_id: s
         if result and result.get('should_alert', False) and result.get('severity') != 'SAFE':
             alert_data = result.get('alert_data')
             if alert_data:
-                await _notify_parent(alert_data)
+                from backend.config.settings import get_monitoring_policy
+                policy = get_monitoring_policy(get_database(), child_id=alert_data.get('child_id'))
+                if policy.get('realtime_alerts', True):
+                    await _notify_parent(alert_data)
     except Exception as e:
         print(f'Risk analysis error: {e}')
         traceback.print_exc()

@@ -15,6 +15,11 @@ async def list_children():
 
 @router.post('/register')
 async def register(user_data: UserCreate):
+    if user_data.role.value == 'PARENT':
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail='Parent registration is disabled. Only one parent account is permitted.',
+        )
     try:
         user = register_user(
             user_data.name,

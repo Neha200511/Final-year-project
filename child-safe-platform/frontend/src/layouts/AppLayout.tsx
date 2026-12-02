@@ -52,7 +52,7 @@ export const AppLayout: React.FC = () => {
     { to: '/parent', label: 'Overview', icon: <BarChart3 className="w-4 h-4" /> },
     { to: '/parent/alerts', label: 'Alert Center', icon: <AlertTriangle className="w-4 h-4" /> },
     { to: '/parent/reports', label: 'Safety Reports', icon: <FileText className="w-4 h-4" /> },
-    { to: '/parent/settings', label: 'Settings', icon: <Settings className="w-4 h-4" /> },
+    { to: '/parent/settings', label: 'Sensitivity', icon: <Settings className="w-4 h-4" /> },
     { to: '/parent/profile', label: 'Profile', icon: <UserIcon className="w-4 h-4" /> },
     { to: '/dev', label: 'Dev Panel', icon: <Code2 className="w-4 h-4" /> },
   ];

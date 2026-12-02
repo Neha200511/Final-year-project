@@ -18,7 +18,7 @@ from backend.monitoring.llm_analyzer import LLMAnalyzer
 from backend.monitoring.multilingual import analyze_multilingual
 
 try:
-    from backend.config.settings import settings
+    from backend.config.settings import settings, get_monitoring_policy
 except ImportError:
     # Fallback settings if config not available yet
     class Settings:
@@ -29,6 +29,13 @@ except ImportError:
         LLM_MODEL = 'gpt-4'
         ENVIRONMENT = 'development'
     settings = Settings()
+    def get_monitoring_policy(db=None, parent_id=None, child_id=None) -> dict:
+        return {
+            'sensitivity': 'moderate', 'alert_threshold': 35, 'realtime_alerts': True,
+            'alert_cooldown_minutes': 30, 'risk_thresholds': dict(settings.RISK_THRESHOLDS),
+            'risk_weights': dict(settings.RISK_WEIGHTS), 'rule_floor_min': 30,
+            'ml_conf_min': 0.40, 'rule_boost': 1.0,
+        }
 
 try:
     from backend.utils.helpers import generate_uuid, get_severity, format_timestamp
@@ -36,10 +43,11 @@ except ImportError:
     import uuid as _uuid
     def generate_uuid() -> str:
         return str(_uuid.uuid4())
-    def get_severity(score: int) -> str:
-        if score <= 29: return 'SAFE'
-        elif score <= 59: return 'MODERATE'
-        elif score <= 79: return 'HIGH'
+    def get_severity(score: int, thresholds: dict = None) -> str:
+        t = thresholds or {'safe': 29, 'moderate': 59, 'high': 79, 'critical': 100}
+        if score <= t['safe']: return 'SAFE'
+        elif score <= t['moderate']: return 'MODERATE'
+        elif score <= t['high']: return 'HIGH'
         else: return 'CRITICAL'
     def format_timestamp(dt) -> str:
         if isinstance(dt, datetime):
@@ -89,11 +97,13 @@ class RiskEngine:
             conversation_id, exclude_message_id=message.get('message_id')
         )
 
-        # Step 2: Get participant info
+        # Step 2: Get participant info & active parent sensitivity policy
         participants = self._get_participants(conversation_id)
         child_id = participants.get('child_id')
         contact_id = participants.get('contact_id')
         contact_name = participants.get('contact_name', 'Unknown')
+        policy = get_monitoring_policy(self.db, child_id=child_id)
+        safe_max = policy['risk_thresholds']['safe']
 
         # Step 3: Clean text & detect language/multilingual shadow
         cleaned_content = clean_text(content)
@@ -102,7 +112,8 @@ class RiskEngine:
 
         # ===== LAYER 1: Rule Engine =====
         rule_result = self.rule_engine.analyze(content, conversation_history)
-        rule_score = rule_result.get('score', 0)
+        raw_rule_score = rule_result.get('score', 0)
+        rule_score = min(100, int(round(raw_rule_score * policy['rule_boost']))) if raw_rule_score > 0 else 0
 
         # ===== LAYER 2: ML Classification =====
         ml_result = self.ml_classifier.predict(cleaned_content)
@@ -110,7 +121,7 @@ class RiskEngine:
 
         # Negation safety guard: if RuleEngine found no threat and detected explicit
         # non-violent negation (e.g. "I don't want to hurt myself"), cap uncorroborated ML noise.
-        negation_safe = (rule_score == 0 and self.rule_engine.is_safe_negation(content))
+        negation_safe = (raw_rule_score == 0 and self.rule_engine.is_safe_negation(content))
         if negation_safe and ml_score > 15:
             ml_score = 15
             ml_result = dict(ml_result)
@@ -123,6 +134,27 @@ class RiskEngine:
             message, conversation_history, participants
         )
         context_score = context_result.get('score', 0)
+        context_type = context_result.get('context_type', 'casual')
+        if policy['sensitivity'] == 'high' and context_type == 'suspicious':
+            context_score = max(context_score, 25)
+
+        # High sensitivity mode: surface subtle/borderline ML threat signals
+        # (skip when rule engine is silent and topic is benign academic/entertainment)
+        subtle_ml_cat = None
+        if policy['sensitivity'] == 'high' and not negation_safe:
+            probs = ml_result.get('probabilities', {})
+            risky_probs = {k: v for k, v in probs.items() if k != 'SAFE'}
+            top_risky_cat = max(risky_probs, key=risky_probs.get) if risky_probs else None
+            top_risky_prob = risky_probs.get(top_risky_cat, 0.0) if top_risky_cat else 0.0
+            if ml_result.get('category', 'SAFE') != 'SAFE':
+                ml_score = max(ml_score, 25)
+            elif (
+                (raw_rule_score > 0 or context_type not in ('academic', 'entertainment'))
+                and ml_result.get('confidence', 1.0) < 0.65
+                and top_risky_prob >= 0.25
+            ):
+                ml_score = max(ml_score, 24)
+                subtle_ml_cat = (top_risky_cat, top_risky_prob)
 
         # Preliminary score (without behaviour and LLM)
         preliminary_score = (
@@ -134,14 +166,18 @@ class RiskEngine:
         merged_categories = dict(rule_result.get('categories', {}))
         ml_confident = (
             ml_result.get('category', 'SAFE') != 'SAFE'
-            and not ml_result.get('is_uncertain', False)
-            and ml_result.get('confidence', 0) >= 0.40
+            and (not ml_result.get('is_uncertain', False) or policy['sensitivity'] == 'high')
+            and ml_result.get('confidence', 0) >= policy['ml_conf_min']
         )
         if ml_confident or (ml_result.get('category', 'SAFE') != 'SAFE' and rule_score > 0):
             ml_cat = ml_result['category']
             ml_conf = ml_result.get('confidence', 0.5)
             merged_categories[ml_cat] = max(
                 merged_categories.get(ml_cat, 0), ml_conf
+            )
+        elif subtle_ml_cat:
+            merged_categories[subtle_ml_cat[0]] = max(
+                merged_categories.get(subtle_ml_cat[0], 0), round(subtle_ml_cat[1], 2)
             )
 
         behaviour_result = self.behaviour_analyzer.analyze(
@@ -154,7 +190,7 @@ class RiskEngine:
         llm_result = {'score': 0, 'available': False, 'categories': [], 'reason': ''}
         llm_used = False
 
-        if preliminary_score >= 30 and self.llm_analyzer.available:
+        if preliminary_score >= max(20, safe_max + 1) and self.llm_analyzer.available:
             context_text = get_conversation_text(conversation_history, window=15)
             context_text += f"\n[Latest]: {content}"
             llm_result = await self.llm_analyzer.analyze(
@@ -172,16 +208,7 @@ class RiskEngine:
             'llm': llm_score,
         }
 
-        # Load linked parent's custom monitoring settings if configured
-        parent_cfg = self._get_parent_settings(child_id)
-
-        final_score = self._fuse_scores(layer_scores, llm_used)
-        if parent_cfg and final_score > 0:
-            sens = parent_cfg.get('sensitivity', 'balanced')
-            if sens == 'high':
-                final_score = min(100.0, final_score + 8.0)
-            elif sens == 'low':
-                final_score = max(0.0, final_score - 8.0)
+        final_score = self._fuse_scores(layer_scores, llm_used, weights=policy['risk_weights'])
 
         # Acute Threat Safety Override:
         # A direct harm threat (e.g. "i will kill you"), explicit sexual predation,
@@ -195,15 +222,22 @@ class RiskEngine:
         if has_acute_danger:
             acute_floor = max(75.0, float(rule_score) * 0.9)
             final_score = max(final_score, acute_floor)
-        elif rule_score >= 30:
+        elif rule_score >= policy['rule_floor_min']:
             # Active risk floor: rule-identified threats/risks must not be diluted to SAFE
             rule_floor = float(rule_score) * 0.85
             if ml_confident and ml_score >= 70:
                 # Strong corroboration between Layer 1 rules and Layer 2 ML on a new/short chat
                 rule_floor = max(rule_floor, float(rule_score) * 0.45 + float(ml_score) * 0.55)
+            if policy['sensitivity'] == 'high':
+                rule_floor = max(rule_floor, float(safe_max + 1))
             final_score = max(final_score, rule_floor)
+        elif policy['sensitivity'] == 'high' and (
+            context_result.get('context_type') == 'suspicious'
+            or ml_score >= 22
+        ):
+            final_score = max(final_score, float(safe_max + 1))
 
-        severity = get_severity(int(final_score))
+        severity = get_severity(int(final_score), thresholds=policy['risk_thresholds'])
 
         # Collect all reasons
         reasons = []
@@ -212,6 +246,11 @@ class RiskEngine:
             reasons.append(
                 f"ML classified as {ml_result['category']} "
                 f"(confidence: {ml_result.get('confidence', 0):.0%})"
+            )
+        elif subtle_ml_cat:
+            reasons.append(
+                f"Subtle ML risk signal: {subtle_ml_cat[0]} "
+                f"(probability: {subtle_ml_cat[1]:.0%})"
             )
         reasons.extend(context_result.get('signals', []))
         reasons.extend(behaviour_result.get('signals', []))
@@ -227,8 +266,8 @@ class RiskEngine:
         for cat in llm_result.get('categories', []):
             all_categories[cat] = max(all_categories.get(cat, 0), 0.5)
 
-        # If overall severity is SAFE or final_score < 30, guarantee clean reporting
-        if severity == 'SAFE' or final_score < 30:
+        # If overall severity is SAFE, guarantee clean reporting
+        if severity == 'SAFE' or final_score <= safe_max:
             all_categories = {k: v for k, v in all_categories.items() if v >= 0.7}
             if not all_categories:
                 all_categories = {'SAFE': 1.0}
@@ -260,13 +299,13 @@ class RiskEngine:
             layer_scores=layer_scores,
             behaviour_result=behaviour_result,
             ml_result=ml_result,
-            parent_cfg=parent_cfg,
             conversation_id=conversation_id,
             child_id=child_id,
             contact_id=contact_id,
             contact_name=contact_name,
             categories=all_categories,
             reasons=reasons,
+            policy=policy,
         )
 
         return {
@@ -280,9 +319,9 @@ class RiskEngine:
             'alert_data': alert_data,
         }
 
-    def _fuse_scores(self, layer_scores: dict, llm_used: bool) -> float:
+    def _fuse_scores(self, layer_scores: dict, llm_used: bool, weights: Optional[dict] = None) -> float:
         """Fuse layer scores using configured weights."""
-        weights = dict(getattr(settings, 'RISK_WEIGHTS', {
+        weights = dict(weights or getattr(settings, 'RISK_WEIGHTS', {
             'rule': 0.20, 'ml': 0.25, 'context': 0.25,
             'behaviour': 0.20, 'llm': 0.10,
         }))
@@ -315,17 +354,20 @@ class RiskEngine:
         categories: dict,
         reasons: list,
         ml_result: Optional[dict] = None,
-        parent_cfg: Optional[dict] = None,
+        policy: Optional[dict] = None,
     ) -> Tuple[bool, Optional[dict]]:
-        # STRICT RULE: Never generate alerts when the overall severity is SAFE (score < 30)
-        if severity == 'SAFE' or final_score < 30:
+        policy = policy or get_monitoring_policy(self.db, child_id=child_id)
+        safe_max = policy['risk_thresholds']['safe']
+        alert_threshold = policy['alert_threshold']
+        sensitivity = policy['sensitivity']
+
+        # STRICT RULE: Never generate alerts when the overall severity is SAFE
+        if severity == 'SAFE' or final_score <= safe_max:
             return False, None
 
-        # Only alert for actionable risk:
-        # - HIGH/CRITICAL (>= 60, or >= custom alert_threshold when configured): alert
-        # - MODERATE (30-59): require multi-signal corroboration so a single uncertain ML score does not spam
+        min_cat = 0.18 if sensitivity == 'high' else 0.25
         has_risk_category = any(
-            score >= 0.25 for cat, score in categories.items() if cat != 'SAFE'
+            score >= min_cat for cat, score in categories.items() if cat != 'SAFE'
         )
         ml_is_uncertain = (ml_result or {}).get('is_uncertain', False)
         corroborated = (
@@ -335,29 +377,39 @@ class RiskEngine:
             or behaviour_result.get('trend') == 'increasing'
         )
 
-        custom_threshold = parent_cfg.get('alert_threshold') if parent_cfg else None
         should_alert = False
-        if custom_threshold is not None:
-            if final_score >= custom_threshold and (final_score >= 60 or (has_risk_category and corroborated)):
+        if sensitivity == 'low':
+            # Low (chill): only high-level risks at or above alert_threshold trigger alerts
+            if final_score >= max(60, alert_threshold):
                 should_alert = True
-        else:
+        elif sensitivity == 'high':
+            # High (minute details): any risk above alert_threshold triggers an alert
             if final_score >= 60:
                 should_alert = True
-            elif final_score >= 35 and has_risk_category and corroborated:
+            elif final_score >= alert_threshold and (
+                has_risk_category
+                or layer_scores.get('rule', 0) >= 15
+                or layer_scores.get('context', 0) >= 20
+                or layer_scores.get('ml', 0) >= 22
+            ):
+                should_alert = True
+        else:
+            if final_score >= max(60, alert_threshold):
+                should_alert = True
+            elif final_score >= alert_threshold and has_risk_category and corroborated:
                 should_alert = True
 
         if should_alert:
             logger.info(
-                "Alert triggered for conversation %s (score=%d, severity=%s)",
-                conversation_id, final_score, severity
+                "Alert triggered for conversation %s (score=%d, severity=%s, mode=%s)",
+                conversation_id, final_score, severity, sensitivity
             )
 
         if not should_alert:
             return False, None
 
         # Check cooldown
-        cooldown_override = parent_cfg.get('alert_cooldown_minutes') if parent_cfg else None
-        if self._is_cooldown_active(conversation_id, cooldown_minutes=cooldown_override):
+        if self._is_cooldown_active(conversation_id, cooldown_minutes=policy['alert_cooldown_minutes']):
             # Override cooldown if risk jumped significantly, severity escalated, or a new critical category appeared
             recent_alert = self._get_last_alert(conversation_id)
             if recent_alert:
@@ -403,12 +455,12 @@ class RiskEngine:
                     return False, None
 
         # Prepare alert data
-        # Get top categories (score > 0.3)
+        min_alert_cat = 0.18 if sensitivity == 'high' else 0.3
         top_categories = [
             cat for cat, score in sorted(
                 categories.items(), key=lambda x: x[1], reverse=True
             )
-            if score > 0.3
+            if cat != 'SAFE' and score >= min_alert_cat
         ][:5]
 
         top_reasons = reasons[:5]
@@ -431,18 +483,6 @@ class RiskEngine:
         self._save_alert(alert_data)
 
         return True, alert_data
-
-    def _get_parent_settings(self, child_id: Optional[str]) -> Optional[dict]:
-        """Load custom monitoring settings for the child's linked parent, if saved."""
-        try:
-            if self.db is None or not child_id:
-                return None
-            link = self.db.parent_child_links.find_one({'child_id': child_id})
-            if not link or not link.get('parent_id'):
-                return None
-            return self.db.parent_settings.find_one({'parent_id': link['parent_id']})
-        except Exception:
-            return None
 
     def _is_cooldown_active(self, conversation_id: str, cooldown_minutes: Optional[int] = None) -> bool:
         """Check if an unresolved alert was recently sent for this conversation."""

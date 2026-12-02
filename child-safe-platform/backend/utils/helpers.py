@@ -5,12 +5,13 @@ from backend.config.settings import settings
 def generate_uuid() -> str:
     return uuid.uuid4().hex[:24]
 
-def get_severity(score: float) -> str:
-    if score <= settings.RISK_THRESHOLDS['safe']:
+def get_severity(score: float, thresholds: dict = None) -> str:
+    t = thresholds or settings.RISK_THRESHOLDS
+    if score <= t['safe']:
         return 'SAFE'
-    elif score <= settings.RISK_THRESHOLDS['moderate']:
+    elif score <= t['moderate']:
         return 'MODERATE'
-    elif score <= settings.RISK_THRESHOLDS['high']:
+    elif score <= t['high']:
         return 'HIGH'
     else:
         return 'CRITICAL'

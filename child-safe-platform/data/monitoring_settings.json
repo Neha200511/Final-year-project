@@ -1,0 +1,22 @@
+{
+  "sensitivity": "high",
+  "alert_threshold": 18,
+  "realtime_alerts": true,
+  "alert_cooldown_minutes": 30,
+  "risk_thresholds": {
+    "safe": 17,
+    "moderate": 49,
+    "high": 69,
+    "critical": 100
+  },
+  "risk_weights": {
+    "rule": 0.3,
+    "ml": 0.25,
+    "context": 0.25,
+    "behaviour": 0.1,
+    "llm": 0.1
+  },
+  "rule_floor_min": 15,
+  "ml_conf_min": 0.22,
+  "rule_boost": 1.35
+}
