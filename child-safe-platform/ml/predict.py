@@ -13,7 +13,7 @@ import pickle
 import sys
 from typing import Dict, Optional
 
-from ml.preprocessing import normalize_text, clean_for_ml
+from ml.preprocessing import normalize_text, prepare_ml_text, clean_for_ml
 
 # Model directory
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
@@ -76,18 +76,18 @@ def predict(text: str, model=None, vectorizer=None, label_encoder=None) -> Dict:
                 'error': 'Model not loaded',
             }
     
-    # Preprocess
-    cleaned = normalize_text(text)
-    
+    # Preprocess consistently with training & backend
+    cleaned = prepare_ml_text(text)
+
     if hasattr(model, 'predict_proba') and vectorizer is None:
-        # Full Pipeline
-        prediction = model.predict([cleaned])[0]
+        # Full Pipeline (run single pass)
         probabilities = model.predict_proba([cleaned])[0]
     else:
         # Separate Vectorizer + Classifier
         text_vector = vectorizer.transform([cleaned])
-        prediction = model.predict(text_vector)[0]
         probabilities = model.predict_proba(text_vector)[0]
+
+    prediction = int(probabilities.argmax())
     
     # Decode
     category = str(label_encoder.inverse_transform([prediction])[0])

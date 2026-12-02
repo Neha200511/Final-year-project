@@ -31,7 +31,8 @@ from sklearn.metrics import (
 )
 
 from ml.dataset import get_training_data, get_dataset_stats
-from ml.preprocessing import normalize_text, augment_data
+from ml.preprocessing import normalize_text, prepare_ml_text, augment_data
+from ml.embeddings import OnnxSentenceEmbedder, ensure_embedder_files
 
 # Output directory
 MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'model')
@@ -75,10 +76,10 @@ def train():
     print(f"  Raw Train: {len(X_train_raw)} samples")
     print(f"  Held-out Test: {len(X_test_raw)} samples")
 
-    # Step 3: Normalize texts consistently using normalize_text
+    # Step 3: Normalize texts consistently using normalize_text + multilingual shadow
     print("\n[3/8] Normalizing text (consistent across training & inference)...")
-    X_train_clean = [normalize_text(text) for text in X_train_raw]
-    X_test_clean = [normalize_text(text) for text in X_test_raw]
+    X_train_clean = [prepare_ml_text(text) for text in X_train_raw]
+    X_test_clean = [prepare_ml_text(text) for text in X_test_raw]
     print(f"  Normalized {len(X_train_clean)} train and {len(X_test_clean)} test texts")
 
     # Step 4: Augment ONLY the training split for minority classes
@@ -113,8 +114,12 @@ def train():
     classes = list(label_encoder.classes_)
     print(f"  Classes ({len(classes)}): {classes}")
 
-    # Step 6: Construct Feature Union (Word TF-IDF + Char TF-IDF) and Pipeline
-    print("\n[6/8] Building FeatureUnion (Word + Char n-grams) & Pipeline...")
+    # Step 6: Construct Feature Union (Word TF-IDF + Char TF-IDF + Multilingual ONNX Embeddings) and Pipeline
+    print("\n[6/8] Building Hybrid FeatureUnion (Word + Char n-grams + ONNX Semantic Embeddings) & Pipeline...")
+    ensure_embedder_files()
+    semantic_embedder = OnnxSentenceEmbedder(max_length=128, batch_size=64)
+    semantic_embedder.warmup()
+
     word_vectorizer = TfidfVectorizer(
         analyzer='word',
         ngram_range=(1, 2),
@@ -132,10 +137,18 @@ def train():
         sublinear_tf=True,
     )
     
-    feature_union = FeatureUnion([
-        ('word_tfidf', word_vectorizer),
-        ('char_tfidf', char_vectorizer),
-    ])
+    feature_union = FeatureUnion(
+        [
+            ('word_tfidf', word_vectorizer),
+            ('char_tfidf', char_vectorizer),
+            ('semantic', semantic_embedder),
+        ],
+        transformer_weights={
+            'word_tfidf': 0.8,
+            'char_tfidf': 0.6,
+            'semantic': 1.4,
+        },
+    )
 
     classifier = LogisticRegression(
         class_weight='balanced',
@@ -165,8 +178,8 @@ def train():
     # Step 8: Evaluate on pristine held-out test set
     print("\n[8/8] Evaluating model on held-out test set...")
     t_inf_start = time.perf_counter()
-    y_pred = pipeline.predict(X_test_clean)
     y_pred_proba = pipeline.predict_proba(X_test_clean)
+    y_pred = np.argmax(y_pred_proba, axis=1)
     inf_duration = time.perf_counter() - t_inf_start
     latency_ms_per_sample = (inf_duration / len(X_test_clean)) * 1000.0
 
@@ -247,8 +260,8 @@ def train():
     # Save metrics JSON
     per_class_report = classification_report(y_test_labels, y_pred_labels, output_dict=True, zero_division=0)
     metrics = {
-        'model_version': '2.0.0-featureunion',
-        'pipeline_architecture': 'FeatureUnion(Word_TFIDF(1,2) + Char_TFIDF(3,5)) -> LogisticRegression(balanced)',
+        'model_version': '3.0.0-hybrid-onnx',
+        'pipeline_architecture': 'FeatureUnion(Word_TFIDF(1,2) + Char_TFIDF(3,5) + MultilingualMiniLM_ONNX(384d)) -> LogisticRegression(balanced)',
         'accuracy': round(accuracy, 4),
         'precision_macro': round(precision_macro, 4),
         'recall_macro': round(recall_macro, 4),

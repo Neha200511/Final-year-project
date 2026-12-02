@@ -144,8 +144,8 @@ def normalize_text(text: str) -> str:
     for pattern, replacement in SLANG_MAPPINGS:
         text = pattern.sub(replacement, text)
     
-    # 8. Filter non-essential special chars while preserving Unicode letters/Indic matras, numbers, basic punctuation
-    text = re.sub(r"[^\w\u0900-\u0DFF\s'.!?,]", ' ', text, flags=re.UNICODE)
+    # 8. Filter non-essential special chars while preserving Unicode letters/Indic/Urdu matras, numbers, basic punctuation
+    text = re.sub(r"[^\w\u0600-\u06FF\u0900-\u0DFF\s'.!?,]", ' ', text, flags=re.UNICODE)
     text = text.replace('_', ' ')
     
     # 9. Clean excessive spaces
@@ -166,6 +166,24 @@ def normalize_text(text: str) -> str:
 def clean_for_ml(text: str) -> str:
     """Backward-compatible wrapper for normalize_text."""
     return normalize_text(text)
+
+
+def prepare_ml_text(raw_text: str, normalized_text: str = None) -> str:
+    """
+    Build the canonical ML input string used identically in training and inference:
+    normalized text + optional English semantic shadow for non-English/Hinglish phrases.
+    """
+    cleaned = normalized_text if normalized_text is not None else normalize_text(raw_text)
+    if not cleaned:
+        return ""
+    try:
+        from backend.monitoring.multilingual import translate_risk_phrases_to_english
+        shadow = translate_risk_phrases_to_english(raw_text)
+        if shadow:
+            return f"{cleaned} {shadow}".strip()
+    except ImportError:
+        pass
+    return cleaned
 
 
 def augment_data(samples: List[Tuple[str, str]], 

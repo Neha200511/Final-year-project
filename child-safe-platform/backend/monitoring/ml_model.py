@@ -92,9 +92,24 @@ class MLClassifier:
                 with open(metrics_path, 'r') as f:
                     self.metrics = json.load(f)
 
+            self._warmup_embedder()
+
         except Exception as e:
             logger.error("Failed to load ML model: %s", str(e))
             self.is_loaded = False
+
+    def _warmup_embedder(self):
+        """Pre-load any ONNX semantic embedder inside FeatureUnion so first message is fast."""
+        features = None
+        if self.pipeline is not None and hasattr(self.pipeline, 'named_steps'):
+            features = self.pipeline.named_steps.get('features')
+        elif self.vectorizer is not None:
+            features = self.vectorizer
+
+        if features is not None and hasattr(features, 'transformer_list'):
+            for _, transformer in features.transformer_list:
+                if hasattr(transformer, 'warmup'):
+                    transformer.warmup()
 
     def predict(self, text: str) -> Dict:
         """
@@ -140,29 +155,32 @@ class MLClassifier:
                     'cleaned_text': cleaned,
                 }
 
-            # Evaluate multilingual canonical shadow if available
-            candidate_text = cleaned
+            # Evaluate multilingual canonical shadow consistently with training
             try:
-                from backend.monitoring.multilingual import translate_risk_phrases_to_english
-                shadow = translate_risk_phrases_to_english(text)
-                if shadow:
-                    candidate_text = f"{cleaned} {shadow}".strip()
+                from ml.preprocessing import prepare_ml_text
+                candidate_text = prepare_ml_text(text, normalized_text=cleaned)
             except ImportError:
-                pass
+                candidate_text = cleaned
+                try:
+                    from backend.monitoring.multilingual import translate_risk_phrases_to_english
+                    shadow = translate_risk_phrases_to_english(text)
+                    if shadow:
+                        candidate_text = f"{cleaned} {shadow}".strip()
+                except ImportError:
+                    pass
 
-            # Inference using pipeline or separate components
+            # Single-pass inference using pipeline or separate components
             if self.pipeline is not None:
                 probabilities = self.pipeline.predict_proba([candidate_text])[0]
-                prediction = self.pipeline.predict([candidate_text])[0]
             elif self.model is not None and self.vectorizer is not None:
                 text_vector = self.vectorizer.transform([candidate_text])
                 probabilities = self.model.predict_proba(text_vector)[0]
-                prediction = self.model.predict(text_vector)[0]
             else:
                 return default_response
 
+            prediction = int(probabilities.argmax())
             # Decode label
-            category = str(self.label_encoder.inverse_transform([prediction])[0])
+            category = str(self.label_encoder.classes_[prediction])
             classes = self.label_encoder.classes_
 
             # Build probability dict sorted by score
