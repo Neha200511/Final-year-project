@@ -15,11 +15,11 @@ def get_client():
     global _client, _is_mock
     if _client is None:
         try:
-            client = MongoClient(settings.MONGODB_URI, serverSelectionTimeoutMS=2000)
+            client = MongoClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
             client.admin.command('ping')
             _client = client
             _is_mock = False
-            print(f'Connected to MongoDB at {settings.MONGODB_URI}')
+            print('Connected to MongoDB successfully')
         except Exception as e:
             print(f'Warning: MongoDB connection failed ({e}). Falling back to in-memory mongomock.')
             try:
@@ -37,7 +37,10 @@ def get_database():
         if _is_mock:
             _db = client['childsafe']
         else:
-            _db = client.get_default_database() if '/' in settings.MONGODB_URI and settings.MONGODB_URI.rsplit('/', 1)[-1] else client['childsafe']
+            try:
+                _db = client.get_default_database()
+            except Exception:
+                _db = client['childsafe']
     return _db
 
 def create_indexes():
