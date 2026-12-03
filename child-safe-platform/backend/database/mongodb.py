@@ -15,7 +15,14 @@ def get_client():
     global _client, _is_mock
     if _client is None:
         try:
-            client = MongoClient(settings.MONGODB_URI, serverSelectionTimeoutMS=5000)
+            client_kwargs = {'serverSelectionTimeoutMS': 5000}
+            if settings.MONGODB_URI.startswith('mongodb+srv://') or 'tls=true' in settings.MONGODB_URI.lower() or 'ssl=true' in settings.MONGODB_URI.lower():
+                try:
+                    import certifi
+                    client_kwargs['tlsCAFile'] = certifi.where()
+                except ImportError:
+                    pass
+            client = MongoClient(settings.MONGODB_URI, **client_kwargs)
             client.admin.command('ping')
             _client = client
             _is_mock = False
