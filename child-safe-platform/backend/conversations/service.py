@@ -67,9 +67,9 @@ def get_user_conversations(user_id: str, user_role: str) -> list:
                 conv_data['contact_status'] = other_user.get('status', 'offline')
                 conv_data['contact_last_active'] = format_timestamp(other_user.get('last_active'))
         
-        # Last message
+        # Last message (ignore messages cleared from chat UI)
         last_msg = db.messages.find_one(
-            {'conversation_id': conv['conversation_id']},
+            {'conversation_id': conv['conversation_id'], 'hidden_in_chat': {'$ne': True}},
             sort=[('timestamp', -1)]
         )
         if last_msg:
@@ -77,11 +77,12 @@ def get_user_conversations(user_id: str, user_role: str) -> list:
         else:
             conv_data['last_message'] = ''
         
-        # Unread count
+        # Unread count (ignore messages cleared from chat UI)
         unread = db.messages.count_documents({
             'conversation_id': conv['conversation_id'],
             'receiver_id': user_id,
-            'delivery_status': {'$ne': 'read'}
+            'delivery_status': {'$ne': 'read'},
+            'hidden_in_chat': {'$ne': True},
         })
         conv_data['unread_count'] = unread
         result.append(conv_data)

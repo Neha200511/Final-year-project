@@ -50,8 +50,9 @@ async def get_messages(conversation_id: str, limit: int = 50, offset: int = 0, c
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Access denied')
     
     db = get_database()
+    visible_query = {'conversation_id': conversation_id, 'hidden_in_chat': {'$ne': True}}
     messages = list(
-        db.messages.find({'conversation_id': conversation_id})
+        db.messages.find(visible_query)
         .sort('timestamp', 1)
         .skip(offset)
         .limit(limit)
@@ -68,12 +69,12 @@ async def get_messages(conversation_id: str, limit: int = 50, offset: int = 0, c
             'message_type': msg.get('message_type', 'text'),
             'delivery_status': msg.get('delivery_status', 'sent')
         })
-    total = db.messages.count_documents({'conversation_id': conversation_id})
+    total = db.messages.count_documents(visible_query)
     return {'messages': result, 'total': total}
 
 @router.delete('/conversations/{conversation_id}/messages')
 async def clear_conversation_messages(conversation_id: str, current_user: dict = Depends(get_current_user)):
-    """Clear chat messages for a fresh start while preserving risk logs and alerts immutably."""
+    """Hide chat messages from UI for a fresh start while preserving history, risk logs, and alerts."""
     # Restrict: external contacts cannot wipe child chat history
     if current_user['role'] == 'CONTACT':
         raise HTTPException(
@@ -90,15 +91,18 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
     
     db = get_database()
     
-    # Delete message documents for fresh chat UI
-    deleted = db.messages.delete_many({'conversation_id': conversation_id})
-    
-    # CRITICAL SAFEGUARD: Do NOT delete risk_scores or alerts.
-    # Safety telemetry, incident records, and parental notifications remain immutable.
-    
-    # Reset conversation timestamps
+    # Soft-hide messages from chat UI so RiskEngine/ContextAnalyzer still retain full history
     from datetime import datetime
     now = datetime.utcnow()
+    hidden = db.messages.update_many(
+        {'conversation_id': conversation_id, 'hidden_in_chat': {'$ne': True}},
+        {'$set': {'hidden_in_chat': True, 'cleared_at': now, 'cleared_by': current_user['_id']}}
+    )
+    
+    # CRITICAL SAFEGUARD: Do NOT delete messages, risk_scores, or alerts.
+    # Conversation context, safety telemetry, and parental notifications remain intact.
+    
+    # Reset conversation timestamps
     db.conversations.update_one(
         {'conversation_id': conversation_id},
         {'$set': {'last_message_at': now, 'updated_at': now}}
@@ -108,7 +112,7 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
     create_audit_log(
         current_user['_id'],
         'CONVERSATION_CLEARED',
-        f'Messages cleared for conversation {conversation_id} (deleted {deleted.deleted_count} messages; safety telemetry preserved)'
+        f'Messages hidden from chat UI for conversation {conversation_id} (hid {hidden.modified_count} messages; context & safety telemetry preserved)'
     )
     
     from backend.database.mongodb import save_mock_db
@@ -116,7 +120,8 @@ async def clear_conversation_messages(conversation_id: str, current_user: dict =
     
     return {
         'success': True,
-        'deleted_messages': deleted.deleted_count,
+        'deleted_messages': hidden.modified_count,
+        'hidden_messages': hidden.modified_count,
         'conversation_id': conversation_id,
         'audit_retained': True
     }

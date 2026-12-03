@@ -31,7 +31,12 @@ def save_message(conversation_id: str, sender_id: str, receiver_id: str, content
 def mark_messages_read(conversation_id: str, user_id: str) -> int:
     db = get_database()
     result = db.messages.update_many(
-        {'conversation_id': conversation_id, 'receiver_id': user_id, 'delivery_status': {'$ne': 'read'}},
+        {
+            'conversation_id': conversation_id,
+            'receiver_id': user_id,
+            'delivery_status': {'$ne': 'read'},
+            'hidden_in_chat': {'$ne': True},
+        },
         {'$set': {'delivery_status': 'read'}}
     )
     from backend.database.mongodb import save_mock_db
@@ -43,5 +48,6 @@ def get_unread_count(conversation_id: str, user_id: str) -> int:
     return db.messages.count_documents({
         'conversation_id': conversation_id,
         'receiver_id': user_id,
-        'delivery_status': {'$ne': 'read'}
+        'delivery_status': {'$ne': 'read'},
+        'hidden_in_chat': {'$ne': True},
     })

@@ -135,11 +135,12 @@ async def websocket_endpoint(websocket: WebSocket, token: str):
 
         # Messages that were waiting for this user are now delivered (grey double tick)
         pending = db.messages.distinct(
-            'conversation_id', {'receiver_id': user_id, 'delivery_status': 'sent'}
+            'conversation_id',
+            {'receiver_id': user_id, 'delivery_status': 'sent', 'hidden_in_chat': {'$ne': True}},
         )
         if pending:
             db.messages.update_many(
-                {'receiver_id': user_id, 'delivery_status': 'sent'},
+                {'receiver_id': user_id, 'delivery_status': 'sent', 'hidden_in_chat': {'$ne': True}},
                 {'$set': {'delivery_status': 'delivered'}},
             )
             from backend.database.mongodb import save_mock_db

@@ -6,6 +6,8 @@ from fastapi import HTTPException
 import backend.database.mongodb as mdb
 from backend.monitoring.rules import RuleEngine
 from backend.conversations.routes import get_messages, clear_conversation_messages
+from backend.conversations.service import get_user_conversations
+from backend.monitoring.risk_engine import RiskEngine
 
 
 class TestSafeguardsFixes:
@@ -121,10 +123,24 @@ class TestSafeguardsFixes:
         result = await clear_conversation_messages(conv_id, current_user=child_user)
         assert result['success'] is True
         assert result['deleted_messages'] == 2
+        assert result['hidden_messages'] == 2
         assert result['audit_retained'] is True
 
-        # Messages must be deleted
-        assert mock_db.messages.count_documents({'conversation_id': conv_id}) == 0
+        # Chat UI must appear empty for participants and sidebar preview reset
+        visible = await get_messages(conv_id, limit=50, offset=0, current_user=child_user)
+        assert visible['messages'] == []
+        assert visible['total'] == 0
+
+        convs = get_user_conversations(child_id, 'CHILD')
+        cleared_conv = next(c for c in convs if c['conversation_id'] == conv_id)
+        assert cleared_conv['last_message'] == ''
+        assert cleared_conv['unread_count'] == 0
+
+        # Messages are soft-hidden in DB, NOT permanently deleted, so RiskEngine keeps context
+        assert mock_db.messages.count_documents({'conversation_id': conv_id, 'hidden_in_chat': {'$ne': True}}) == 0
+        assert mock_db.messages.count_documents({'conversation_id': conv_id}) == 2
+        history = RiskEngine(mock_db)._get_conversation_history(conv_id)
+        assert len(history) == 2
 
         # CRITICAL ASSERTION: Risk scores and alerts MUST still exist!
         assert mock_db.risk_scores.count_documents({'conversation_id': conv_id}) == 1
