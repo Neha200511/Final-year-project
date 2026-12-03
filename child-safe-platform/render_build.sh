@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -o errexit
 
-echo "=== Installing Node.js 20 for frontend build ==="
-NODE_VERSION="v20.18.1"
+echo "=== Installing Node.js 22 LTS for frontend build ==="
+NODE_VERSION="v22.14.0"
 curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.xz" | tar -xJ -C /tmp
 export PATH="/tmp/node-${NODE_VERSION}-linux-x64/bin:$PATH"
 
 echo "=== Building React frontend ==="
 cd frontend
-npm ci
+rm -rf node_modules package-lock.json
+npm install --no-audit --no-fund --include=optional
 npm run build
 cd ..
 
